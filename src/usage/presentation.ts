@@ -1,4 +1,5 @@
 import type { OpenCodeUsageSnapshot } from "./domain";
+import { formatUsd } from "./report";
 
 export interface UsageDisplayRow {
   kind: "tracked" | "request" | "empty";
@@ -7,7 +8,24 @@ export interface UsageDisplayRow {
   detail?: string;
 }
 
-export function formatUsageStatus(snapshot: OpenCodeUsageSnapshot): string {
+export type StatusBarFormat = "tokens" | "requests" | "cost" | "compact";
+
+export function formatUsageStatus(
+  snapshot: OpenCodeUsageSnapshot,
+  format: StatusBarFormat = "tokens",
+  estimatedCostUsd?: number,
+): string {
+  if (format === "requests" && snapshot.tracked?.requests) {
+    return `$(pulse) OpenCode ${snapshot.tracked.requests.toLocaleString()} 回`;
+  }
+  if (format === "cost" && estimatedCostUsd !== undefined) {
+    return `$(credit-card) OpenCode ${formatUsd(estimatedCostUsd)}`;
+  }
+  if (format === "compact") {
+    if (snapshot.tracked?.totalTokens) return `$(pulse) ${compactCount(snapshot.tracked.totalTokens)}`;
+    if (snapshot.totalTokens) return `$(symbol-numeric) ${compactCount(snapshot.totalTokens)}`;
+    return "$(cloud) OC";
+  }
   if (snapshot.tracked?.totalTokens) return `$(pulse) OpenCode ${compactCount(snapshot.tracked.totalTokens)} トークン`;
   if (snapshot.totalTokens) return `$(symbol-numeric) OpenCode ${compactCount(snapshot.totalTokens)} トークン`;
   return "$(cloud) OpenCode";

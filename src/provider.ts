@@ -7,10 +7,12 @@ import { readTextStream, RequestDeadline } from "./kit/stream";
 import { estimateChatTokens } from "./kit/token-count";
 import { stringifyWellFormedJson } from "./kit/unicode";
 import { DEFAULT_CONSOLE_PROFILE, normalizeConsoleProfile, OpenCodeAuth, type Credential } from "./auth/auth";
-import { responseError } from "./errors";
+import { responseError, withBilingualErrorTranslation } from "./errors";
+import { LastErrorStore } from "./error-translation";
 import { catalogScope, ModelCatalog, type OpenCodeModel } from "./models/catalog";
 import { advertisedModelLimits, requestOutputLimit } from "./models/limits";
 import { modelConfigurationSchema, requestModelConfiguration, resolveThinkingSelection, thinkingFamilyForModel, type ReasoningEffort } from "./models/options";
+import { applyModelVisibilityAndFavorites, normalizeModelIdList } from "./models/preferences";
 import { resolveContextCap, resolveContextSize } from "./kit/context-size";
 import { convertChatMessages, convertResponsesMessages } from "./provider/messages";
 import { buildRequestBody, mergeRequestBody } from "./provider/request";
@@ -21,7 +23,7 @@ import { endpointUrl, buildRequestHeaders, type OpenCodeMode } from "./transport
 import { OpenCodeStreamParser, validateStreamCompletion } from "./transport/sse";
 import { recordRequestUsage, type OpenCodeUsageSnapshot } from "./usage/domain";
 import { modelPricingFields } from "./kit/pricing";
-import { openCodeModelCost } from "./models/pricing";
+import { openCodeModelCost, type ModelCost } from "./models/pricing";
 import { apiKeyCredentialId, activeConsoleProfileFromState, consoleProfileFromConfiguration, type CredentialOrigin } from "./provider-profile";
 import { NativeKeyEntries } from "./provider-credentials";
 import { journalKey, type EntryJournalRecord, updateJournalEntry } from "./provider-journal";
@@ -61,6 +63,7 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
     initialUsage: Readonly<Record<string, OpenCodeUsageSnapshot>> = {},
     initialActiveConsoleProfile: unknown = DEFAULT_CONSOLE_PROFILE,
     private readonly journal?: vscode.Memento,
+    private readonly lastErrors?: LastErrorStore,
   ) {
     for (const [scope, usage] of Object.entries(initialUsage)) {
       if (scope.startsWith(`${mode}:`)) this.usageByScope.set(scope, usage);
@@ -84,6 +87,32 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
 
   invalidateConsoleProfile(profile: string): void {
     this.credentials.delete(`profile-${normalizeConsoleProfile(profile)}`);
+  }
+
+  /** Returns all currently cached models across credential catalogs without making network requests. */
+  getCachedModels(): OpenCodeModel[] {
+    const byId = new Map<string, OpenCodeModel>();
+    for (const catalog of this.catalogs.values()) {
+      for (const model of catalog.list(this.mode)) {
+        if (!byId.has(model.id)) byId.set(model.id, model);
+      }
+    }
+    return [...byId.values()];
+  }
+
+  /** Looks up the discovered/official pricing for a model ID across active catalogs. */
+  findModelCost(modelId: string): ModelCost | undefined {
+    for (const catalog of this.catalogs.values()) {
+      const hit = catalog.list(this.mode).find((item) => item.rawModelId === modelId || item.id === modelId);
+      if (hit) return openCodeModelCost(hit.rawModelId, hit.cost);
+    }
+    return openCodeModelCost(modelId);
+  }
+
+  /** Drops in-memory catalogs so the next refresh/lookup re-fetches live data. */
+  clearCatalogCaches(): void {
+    this.catalogs.clear();
+    this.changeEmitter.fire();
   }
 
   async refreshModels(): Promise<readonly OpenCodeModel[]> {
@@ -114,7 +143,9 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
     try {
       entry = await this.entryFromConfiguration(options.configuration);
     } catch (error) {
-      const message = messageOf(error);
+      const translated = withBilingualErrorTranslation(error);
+      this.lastErrors?.record(this.mode, translated);
+      const message = messageOf(translated);
       this.output.appendLine(`[models] ${message}`);
       if (!options.silent) void vscode.window.showErrorMessage(message);
       return [];
@@ -132,7 +163,10 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
       catch (error) { this.output.appendLine(`[models] ${messageOf(error)}`); }
       finally { listener.dispose(); }
     }
-    const models = catalog.list(mode);
+    const config = vscode.workspace.getConfiguration("opencode");
+    const favorites = normalizeModelIdList(config.get("favoriteModels", []));
+    const hidden = normalizeModelIdList(config.get("hiddenModels", []));
+    const models = applyModelVisibilityAndFavorites(catalog.list(mode), favorites, hidden);
     await this.recordJournalEntry(credentialId, credential, { profile, label, modelCount: models.length });
     this.lastUsedCredentialId = credentialRef;
     return models.map((model) => this.toInformation(model, mode, credentialId, origin, profile, credentialRef));
@@ -257,9 +291,16 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
       }
     } catch (error) {
       const timeout = deadline.timeoutError(`OpenCode のリクエスト (${model.rawModelId})`);
-      if (timeout) throw timeout;
+      if (timeout) {
+        const translated = withBilingualErrorTranslation(timeout, 408);
+        this.lastErrors?.record(mode, translated, model.rawModelId, 408);
+        throw translated;
+      }
       if (token.isCancellationRequested) return;
-      throw withContextOverflowHint(error);
+      const hinted = withContextOverflowHint(error);
+      const translated = withBilingualErrorTranslation(hinted);
+      this.lastErrors?.record(mode, translated, model.rawModelId);
+      throw translated;
     } finally {
       deadline.dispose();
     }

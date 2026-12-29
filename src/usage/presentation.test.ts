@@ -4,6 +4,9 @@ import { formatUsageRows, formatUsageStatus, formatUsageTooltip } from "./presen
 
 test("formats an OpenCode usage status", () => {
   assert.equal(formatUsageStatus({ tracked: { requests: 2, inputTokens: 1_000, outputTokens: 234, totalTokens: 1_234 } }), "$(pulse) OpenCode 1.2K トークン");
+  assert.equal(formatUsageStatus({ tracked: { requests: 2, inputTokens: 1_000, outputTokens: 234, totalTokens: 1_234 } }, "requests"), "$(pulse) OpenCode 2 回");
+  assert.equal(formatUsageStatus({ tracked: { requests: 2, inputTokens: 1_000, outputTokens: 234, totalTokens: 1_234 } }, "cost", 0.0123), "$(credit-card) OpenCode $0.0123");
+  assert.equal(formatUsageStatus({ tracked: { requests: 2, inputTokens: 1_000, outputTokens: 234, totalTokens: 1_234 } }, "compact"), "$(pulse) 1.2K");
   assert.equal(formatUsageStatus({ totalTokens: 123 }), "$(symbol-numeric) OpenCode 123 トークン");
   assert.equal(formatUsageStatus({}), "$(cloud) OpenCode");
 });

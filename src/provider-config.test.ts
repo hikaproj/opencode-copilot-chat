@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { activeConsoleProfileFromState, consoleProfileFromConfiguration } from "./provider-profile";
 
@@ -15,6 +15,11 @@ test("declares native API-key and Console-profile provider entries", () => {
     const provider = providers.find((item) => item.vendor === vendor);
     assert.ok(provider);
     assert.equal(provider.managementCommand, undefined);
+    const icon = provider.icon as { light?: string; dark?: string } | undefined;
+    assert.equal(icon?.light, "assets/opencode-avatar-light-1024.png");
+    assert.equal(icon?.dark, "assets/opencode-avatar-dark-1024.png");
+    assert.ok(existsSync(icon.light));
+    assert.ok(existsSync(icon.dark));
     const configuration = provider.configuration as {
       required?: string[];
       properties?: Record<string, { secret?: boolean; pattern?: string }>;
@@ -38,7 +43,21 @@ test("declares native API-key and Console-profile provider entries", () => {
     manifest.contributes.commands.find((item) => item.command === "opencodeCopilot.selectConsoleProfile")?.title ?? "",
     /使用量と管理対象/,
   );
-  assert.ok(manifest.contributes.commands.find((item) => item.command === "opencodeCopilot.showHelp"));
+  for (const command of [
+    "opencodeCopilot.showHelp",
+    "opencodeCopilot.browseModels",
+    "opencodeCopilot.manageModelVisibility",
+    "opencodeCopilot.estimateCost",
+    "opencodeCopilot.setThinkingPreset",
+    "opencodeCopilot.runHealthCheck",
+    "opencodeCopilot.exportUsageReport",
+    "opencodeCopilot.resetUsage",
+    "opencodeCopilot.clearCache",
+    "opencodeCopilot.explainLastError",
+    "opencodeCopilot.openSettings",
+  ]) {
+    assert.ok(manifest.contributes.commands.find((item) => item.command === command), `missing command ${command}`);
+  }
 });
 
 test("qualifies model IDs and reports invalid saved Console profiles", () => {

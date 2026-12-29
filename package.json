@@ -84,6 +84,46 @@
       {
         "command": "opencodeCopilot.diagnostics",
         "title": "OpenCode: 診断情報を表示"
+      },
+      {
+        "command": "opencodeCopilot.browseModels",
+        "title": "OpenCode: モデルカタログを検索・比較"
+      },
+      {
+        "command": "opencodeCopilot.manageModelVisibility",
+        "title": "OpenCode: モデルのお気に入り・非表示を管理"
+      },
+      {
+        "command": "opencodeCopilot.estimateCost",
+        "title": "OpenCode: トークン料金を試算"
+      },
+      {
+        "command": "opencodeCopilot.setThinkingPreset",
+        "title": "OpenCode: 思考（Thinking）プリセットを切り替え"
+      },
+      {
+        "command": "opencodeCopilot.runHealthCheck",
+        "title": "OpenCode: ヘルスチェックを実行"
+      },
+      {
+        "command": "opencodeCopilot.exportUsageReport",
+        "title": "OpenCode: 使用量レポートを表示"
+      },
+      {
+        "command": "opencodeCopilot.resetUsage",
+        "title": "OpenCode: ローカル使用量をリセット"
+      },
+      {
+        "command": "opencodeCopilot.clearCache",
+        "title": "OpenCode: モデルキャッシュを削除して更新"
+      },
+      {
+        "command": "opencodeCopilot.explainLastError",
+        "title": "OpenCode: 直近エラーの詳細・翻訳を表示"
+      },
+      {
+        "command": "opencodeCopilot.openSettings",
+        "title": "OpenCode: 設定を開く"
       }
     ],
     "configuration": {
@@ -368,6 +408,45 @@
           "type": "boolean",
           "default": true,
           "description": "ローカルで集計した OpenCode の推論使用量をステータスバーに表示します。"
+        },
+        "opencode.statusBarFormat": {
+          "type": "string",
+          "enum": [
+            "tokens",
+            "requests",
+            "cost",
+            "compact"
+          ],
+          "default": "tokens",
+          "enumDescriptions": [
+            "合計トークン数を表示します（例: OpenCode 12.3K トークン）",
+            "リクエスト回数を表示します（例: OpenCode 15 回）",
+            "推定コスト（USD）を表示します（例: OpenCode $0.0123）",
+            "最小幅で表示します（例: 12.3K）"
+          ],
+          "description": "ステータスバーに表示する OpenCode 使用量の表示形式です。"
+        },
+        "opencode.favoriteModels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "モデル選択画面の先頭に優先表示するお気に入りモデル ID の一覧です。「OpenCode: モデルのお気に入り・非表示を管理」からも編集できます。"
+        },
+        "opencode.hiddenModels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "モデル選択画面から非表示にするモデル ID の一覧です。「OpenCode: モデルカタログを検索・比較」では引き続き確認できます。"
+        },
+        "opencode.jpyPerUsd": {
+          "type": "number",
+          "default": 150,
+          "minimum": 1,
+          "description": "料金試算および使用量レポートで日本円換算を表示する際に使用する為替レート目安（1 USD あたりの円）です。"
         }
       }
     },
@@ -375,6 +454,10 @@
       {
         "vendor": "opencodeconsole",
         "displayName": "OpenCode Console",
+        "icon": {
+          "light": "assets/opencode-avatar-light-1024.png",
+          "dark": "assets/opencode-avatar-dark-1024.png"
+        },
         "configuration": {
           "type": "object",
           "properties": {
@@ -397,6 +480,10 @@
       {
         "vendor": "opencodego",
         "displayName": "OpenCode Go",
+        "icon": {
+          "light": "assets/opencode-avatar-light-1024.png",
+          "dark": "assets/opencode-avatar-dark-1024.png"
+        },
         "configuration": {
           "type": "object",
           "properties": {

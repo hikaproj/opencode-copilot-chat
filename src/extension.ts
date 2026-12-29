@@ -3,11 +3,13 @@ import { registerInlineCompletions } from "./autocomplete";
 import { INLINE_SUGGESTIONS_ACCOUNT_SETTING } from "./autocomplete/config";
 import { DEFAULT_CONSOLE_PROFILE, OpenCodeAuth } from "./auth/auth";
 import { registerCommands } from "./commands/commands";
+import { LastErrorStore } from "./error-translation";
 import { OpenCodeProvider } from "./provider";
 import { ModelCatalog } from "./models/catalog";
 import { ModelsDevMetadata } from "./models/metadata";
 import { OPENCODE_PROVIDER_DEFINITIONS } from "./provider/definitions";
-import { formatUsageStatus, formatUsageTooltip } from "./usage/presentation";
+import { formatUsageStatus, formatUsageTooltip, type StatusBarFormat } from "./usage/presentation";
+import { estimateSnapshotCostUsd } from "./usage/report";
 import type { OpenCodeUsageSnapshot } from "./usage/domain";
 import { activeConsoleProfileFromState } from "./provider-profile";
 
@@ -21,6 +23,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const userAgent = `opencode-copilot-chat/${version} VSCode/${vscode.version}`;
   const initialUsage = context.globalState.get<Readonly<Record<string, OpenCodeUsageSnapshot>>>(USAGE_STATE_KEY) ?? {};
   const activeConsoleProfile = activeConsoleProfileFromState(context.globalState.get<unknown>(ACTIVE_CONSOLE_PROFILE_STATE_KEY));
+  const lastErrors = new LastErrorStore();
   const metadata = new ModelsDevMetadata(context.globalState);
   const providers = Object.fromEntries(Object.values(OPENCODE_PROVIDER_DEFINITIONS).map((definition) => [
     definition.mode,
@@ -33,14 +36,15 @@ export function activate(context: vscode.ExtensionContext): void {
       initialUsage,
       activeConsoleProfile,
       context.globalState,
+      lastErrors,
     ),
   ])) as Record<keyof typeof OPENCODE_PROVIDER_DEFINITIONS, OpenCodeProvider>;
   const usageStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
   usageStatus.name = "OpenCode 使用量";
   usageStatus.command = "opencodeCopilot.showUsage";
-  renderUsageStatus(usageStatus, providers.console.getUsageSnapshot());
-  updateUsageStatusVisibility(usageStatus);
   let activeUsageProvider = providers.console;
+  renderUsageStatus(usageStatus, activeUsageProvider.getUsageSnapshot(), activeUsageProvider);
+  updateUsageStatusVisibility(usageStatus);
   context.subscriptions.push(
     output,
     usageStatus,
@@ -57,7 +61,7 @@ export function activate(context: vscode.ExtensionContext): void {
     ...Object.values(providers).map((provider) => provider.onDidChangeUsage(({ scope, usage }) => {
       if (scope === provider.getActiveScope()) {
         activeUsageProvider = provider;
-        renderUsageStatus(usageStatus, usage);
+        renderUsageStatus(usageStatus, usage, provider);
       }
       updateUsageStatusVisibility(usageStatus);
       void context.globalState.update(USAGE_STATE_KEY, Object.assign(
@@ -70,14 +74,19 @@ export function activate(context: vscode.ExtensionContext): void {
       if (event.affectsConfiguration("opencode.reasoningEffort")
         || event.affectsConfiguration("opencode.thinking")
         || event.affectsConfiguration("opencode.maxOutputTokens")
-        || event.affectsConfiguration("opencode.catalogCacheMinutes")) {
+        || event.affectsConfiguration("opencode.catalogCacheMinutes")
+        || event.affectsConfiguration("opencode.favoriteModels")
+        || event.affectsConfiguration("opencode.hiddenModels")) {
         for (const provider of Object.values(providers)) provider.fireDidChange();
+      }
+      if (event.affectsConfiguration("opencode.statusBarFormat") || event.affectsConfiguration("opencode.jpyPerUsd")) {
+        renderUsageStatus(usageStatus, activeUsageProvider.getUsageSnapshot(), activeUsageProvider);
       }
       if (event.affectsConfiguration("opencode.showUsageStatusBar")) updateUsageStatusVisibility(usageStatus);
     }),
     ...Object.values(OPENCODE_PROVIDER_DEFINITIONS).map((definition) =>
       vscode.lm.registerLanguageModelChatProvider(definition.vendor, providers[definition.mode])),
-    ...registerCommands(auth, providers, output, () => activeUsageProvider, context.globalState, version),
+    ...registerCommands(auth, providers, output, () => activeUsageProvider, context.globalState, version, lastErrors),
     registerInlineCompletions(context, {
       resolveApiKey: async (gateway) => {
         // Only device sessions are managed here; inline completions reuse the
@@ -92,8 +101,12 @@ export function activate(context: vscode.ExtensionContext): void {
   output.appendLine(`[起動] OpenCode Bridge for Copilot Chat ${version} (VS Code ${vscode.version})`);
 }
 
-function renderUsageStatus(item: vscode.StatusBarItem, snapshot: OpenCodeUsageSnapshot): void {
-  item.text = formatUsageStatus(snapshot);
+function renderUsageStatus(item: vscode.StatusBarItem, snapshot: OpenCodeUsageSnapshot, provider: OpenCodeProvider): void {
+  const format = vscode.workspace.getConfiguration("opencode").get<StatusBarFormat>("statusBarFormat", "tokens");
+  const estimatedCost = format === "cost"
+    ? estimateSnapshotCostUsd(snapshot, (id) => provider.findModelCost(id))
+    : undefined;
+  item.text = formatUsageStatus(snapshot, format, estimatedCost);
   item.tooltip = formatUsageTooltip(snapshot);
 }
 

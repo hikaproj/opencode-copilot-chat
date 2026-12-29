@@ -1,3 +1,5 @@
+import { formatBilingualError } from "./error-translation";
+
 export async function responseError(prefix: string, response: Response): Promise<Error> {
   let detail = "";
   try {
@@ -9,4 +11,19 @@ export async function responseError(prefix: string, response: Response): Promise
     try { detail = (await response.clone().text()).slice(0, 300); } catch { /* keep the status */ }
   }
   return new Error(`${prefix} (${response.status})${detail ? `: ${detail}` : ""}`);
+}
+
+/**
+ * Returns an Error whose message preserves the original text and appends a
+ * Japanese translation when the error is not already in Japanese.
+ */
+export function withBilingualErrorTranslation(error: unknown, status?: number): Error {
+  if (error instanceof Error) {
+    const formatted = formatBilingualError(error.message, status);
+    if (formatted === error.message) return error;
+    const wrapped = new Error(formatted, { cause: error });
+    wrapped.name = error.name;
+    return wrapped;
+  }
+  return new Error(formatBilingualError(String(error), status));
 }

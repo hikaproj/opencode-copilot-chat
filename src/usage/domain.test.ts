@@ -31,6 +31,10 @@ test("accumulates request usage across provider groups", () => {
   const first = recordRequestUsage({}, usageFromPayload({ prompt_tokens: 10, completion_tokens: 5 }, "zen-model", 100));
   const second = recordRequestUsage(first, usageFromPayload({ input_tokens: 7, output_tokens: 3 }, "go-model", 200));
   assert.deepEqual(second.tracked, { requests: 2, inputTokens: 17, outputTokens: 8, totalTokens: 25 });
+  assert.deepEqual(second.byModel, {
+    "zen-model": { requests: 1, inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+    "go-model": { requests: 1, inputTokens: 7, outputTokens: 3, totalTokens: 10 },
+  });
   assert.equal(second.model, "go-model");
   assert.equal(second.updatedAt, 200);
 });

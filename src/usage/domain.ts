@@ -1,15 +1,18 @@
+export interface UsageTotals {
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+}
+
 export interface OpenCodeUsageSnapshot {
   updatedAt?: number;
   model?: string;
   inputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;
-  tracked?: {
-    requests: number;
-    inputTokens: number;
-    outputTokens: number;
-    totalTokens: number;
-  };
+  tracked?: UsageTotals;
+  byModel?: Record<string, UsageTotals>;
 }
 
 export function usageFromPayload(payload: Record<string, unknown>, model: string, updatedAt = Date.now()): OpenCodeUsageSnapshot {
@@ -26,15 +29,31 @@ export function recordRequestUsage(
   if (request.inputTokens === undefined && request.outputTokens === undefined && request.totalTokens === undefined) {
     return { ...current, ...request };
   }
+  const inputDelta = request.inputTokens ?? 0;
+  const outputDelta = request.outputTokens ?? 0;
+  const totalDelta = request.totalTokens ?? 0;
+  const modelKey = request.model?.trim();
+  const byModel = modelKey
+    ? {
+        ...(current.byModel ?? {}),
+        [modelKey]: {
+          requests: (current.byModel?.[modelKey]?.requests ?? 0) + 1,
+          inputTokens: (current.byModel?.[modelKey]?.inputTokens ?? 0) + inputDelta,
+          outputTokens: (current.byModel?.[modelKey]?.outputTokens ?? 0) + outputDelta,
+          totalTokens: (current.byModel?.[modelKey]?.totalTokens ?? 0) + totalDelta,
+        },
+      }
+    : current.byModel;
   return {
     ...current,
     ...request,
     tracked: {
       requests: (current.tracked?.requests ?? 0) + 1,
-      inputTokens: (current.tracked?.inputTokens ?? 0) + (request.inputTokens ?? 0),
-      outputTokens: (current.tracked?.outputTokens ?? 0) + (request.outputTokens ?? 0),
-      totalTokens: (current.tracked?.totalTokens ?? 0) + (request.totalTokens ?? 0),
+      inputTokens: (current.tracked?.inputTokens ?? 0) + inputDelta,
+      outputTokens: (current.tracked?.outputTokens ?? 0) + outputDelta,
+      totalTokens: (current.tracked?.totalTokens ?? 0) + totalDelta,
     },
+    ...(byModel ? { byModel } : {}),
   };
 }
 

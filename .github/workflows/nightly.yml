@@ -1,0 +1,133 @@
+name: Nightly Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-release
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  nightly:
+    name: Build & Release Nightly VSIX
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --ignore-scripts
+          else
+            npm install --ignore-scripts
+          fi
+
+      - name: Compile and run tests
+        run: npm run check
+
+      - name: Prepare nightly metadata
+        id: meta
+        shell: bash
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          short_sha="${COMMIT_SHA:0:7}"
+          build_date="$(date -u +'%Y-%m-%d')"
+          timestamp="$(date -u +'%Y-%m-%d %H:%M:%S UTC')"
+          versioned_vsix="opencode-bridge-for-copilot-chat-${version}-nightly.${short_sha}.vsix"
+          latest_vsix="opencode-bridge-for-copilot-chat-nightly.vsix"
+          {
+            echo "version=${version}"
+            echo "short_sha=${short_sha}"
+            echo "build_date=${build_date}"
+            echo "timestamp=${timestamp}"
+            echo "versioned_vsix=${versioned_vsix}"
+            echo "latest_vsix=${latest_vsix}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Package VSIX
+        shell: bash
+        env:
+          VERSIONED_VSIX: ${{ steps.meta.outputs.versioned_vsix }}
+          LATEST_VSIX: ${{ steps.meta.outputs.latest_vsix }}
+        run: |
+          npx vsce package --out "$VERSIONED_VSIX"
+          cp "$VERSIONED_VSIX" "$LATEST_VSIX"
+          ls -lh "$VERSIONED_VSIX" "$LATEST_VSIX"
+
+      - name: Generate release notes
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
+          COMMIT_SHA: ${{ github.sha }}
+          TIMESTAMP: ${{ steps.meta.outputs.timestamp }}
+          VERSIONED_VSIX: ${{ steps.meta.outputs.versioned_vsix }}
+          LATEST_VSIX: ${{ steps.meta.outputs.latest_vsix }}
+          REPO: ${{ github.repository }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const { execFileSync } = require("node:child_process");
+            const subject = execFileSync("git", ["log", "-1", "--pretty=%s"], { encoding: "utf8" }).trim();
+            const e = process.env;
+            const notes = [
+              "## OpenCode Bridge for Copilot Chat — Nightly Build",
+              "",
+              `- **ベースバージョン**: \`${e.VERSION}\``,
+              `- **コミット**: [\`${e.SHORT_SHA}\`](https://github.com/${e.REPO}/commit/${e.COMMIT_SHA}) — ${subject}`,
+              `- **ビルド日時**: ${e.TIMESTAMP}`,
+              "",
+              "### VS Code へのインストール方法",
+              "",
+              `1. 下の Assets から \`${e.LATEST_VSIX}\`（または \`${e.VERSIONED_VSIX}\`）をダウンロードします。`,
+              "2. 次のコマンドを実行してインストールします。",
+              "   ```bash",
+              `   code --install-extension ./${e.LATEST_VSIX} --force`,
+              "   ```",
+              "   （または VS Code の拡張機能ビュー右上の `...` → **VSIX からのインストール...** からダウンロードしたファイルを選択してください。）",
+              "",
+              "> ※ Nightly ビルドは `main` ブランチへの push ごとに自動更新される開発版（プレリリース）です。",
+              "",
+            ].join("\n");
+            fs.writeFileSync("nightly-notes.md", notes, "utf8");
+          '
+
+      - name: Publish Nightly GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILD_DATE: ${{ steps.meta.outputs.build_date }}
+          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
+          COMMIT_SHA: ${{ github.sha }}
+          VERSIONED_VSIX: ${{ steps.meta.outputs.versioned_vsix }}
+          LATEST_VSIX: ${{ steps.meta.outputs.latest_vsix }}
+        run: |
+          if gh release view nightly >/dev/null 2>&1; then
+            gh release delete nightly --yes --cleanup-tag
+          fi
+          gh release create nightly \
+            "$LATEST_VSIX" \
+            "$VERSIONED_VSIX" \
+            --prerelease \
+            --latest=false \
+            --target "$COMMIT_SHA" \
+            --title "Nightly Build (${BUILD_DATE} · ${SHORT_SHA})" \
+            --notes-file nightly-notes.md

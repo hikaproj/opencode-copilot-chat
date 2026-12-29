@@ -2,13 +2,16 @@ import * as vscode from "vscode";
 import { DEFAULT_INLINE_GATEWAY, DEFAULT_INLINE_MODEL, INLINE_SUGGESTIONS_GATEWAY_SETTING, INLINE_SUGGESTIONS_MODEL_SETTING, parseInlineGateway, type InlineGateway } from "../autocomplete/config";
 import { inlineModelChoicesForGateway } from "../autocomplete/models";
 import { DEFAULT_CONSOLE_PROFILE, normalizeConsoleProfile, OpenCodeAuth, type ConsoleOrg } from "../auth/auth";
+import { formatBilingualError, type LastErrorStore } from "../error-translation";
 import { messageOf } from "../kit/errors";
 import { OpenCodeProvider } from "../provider";
 import { OPENCODE_PROVIDER_DEFINITIONS } from "../provider/definitions";
 import { readJournal, reconcile, type StoredAccount } from "../provider-journal";
 import type { OpenCodeMode } from "../transport/protocol";
 import { formatUsageRows, type UsageDisplayRow } from "../usage/presentation";
+import { clearCache, explainLastError, exportUsageReport, openSettings, resetUsage, runHealthCheck } from "./diagnostics-tools";
 import { showHelp } from "./help";
+import { browseModels, estimateCost, manageModelVisibility, setThinkingPreset } from "./model-tools";
 
 export type OpenCodeProviders = Readonly<Record<OpenCodeMode, OpenCodeProvider>>;
 
@@ -21,19 +24,30 @@ export function registerCommands(
   usageProvider: () => OpenCodeProvider = () => providers[currentMode()],
   journal?: vscode.Memento,
   extensionVersion?: string,
+  lastErrors?: LastErrorStore,
 ): vscode.Disposable[] {
   return [
-    vscode.commands.registerCommand("opencodeCopilot.manage", () => manage(auth, providers, output, undefined, journal, extensionVersion)),
-    vscode.commands.registerCommand("opencodeCopilot.manageConsole", () => manage(auth, providers, output, "console", journal, extensionVersion)),
-    vscode.commands.registerCommand("opencodeCopilot.manageGo", () => manage(auth, providers, output, "go", journal, extensionVersion)),
-    vscode.commands.registerCommand("opencodeCopilot.addConsoleAccount", () => addConsoleAccount(auth, providers.console, output)),
+    vscode.commands.registerCommand("opencodeCopilot.manage", () => manage(auth, providers, output, undefined, journal, extensionVersion, lastErrors)),
+    vscode.commands.registerCommand("opencodeCopilot.manageConsole", () => manage(auth, providers, output, "console", journal, extensionVersion, lastErrors)),
+    vscode.commands.registerCommand("opencodeCopilot.manageGo", () => manage(auth, providers, output, "go", journal, extensionVersion, lastErrors)),
+    vscode.commands.registerCommand("opencodeCopilot.addConsoleAccount", () => addConsoleAccount(auth, providers.console, output, lastErrors)),
     vscode.commands.registerCommand("opencodeCopilot.selectConsoleProfile", () => selectConsoleProfile(auth, providers.console)),
     vscode.commands.registerCommand("opencodeCopilot.setInlineSuggestionsModel", () => setInlineSuggestionsModel()),
-    vscode.commands.registerCommand("opencodeCopilot.refreshModels", () => refreshModels(providers[currentMode()])),
-    vscode.commands.registerCommand("opencodeCopilot.testConnection", () => testConnection(providers[currentMode()], currentMode(), output)),
+    vscode.commands.registerCommand("opencodeCopilot.refreshModels", () => refreshModels(providers[currentMode()], lastErrors)),
+    vscode.commands.registerCommand("opencodeCopilot.testConnection", () => testConnection(providers[currentMode()], currentMode(), output, lastErrors)),
     vscode.commands.registerCommand("opencodeCopilot.showUsage", () => showUsage(usageProvider())),
     vscode.commands.registerCommand("opencodeCopilot.diagnostics", () => diagnostics(auth, providers, journal)),
     vscode.commands.registerCommand("opencodeCopilot.showHelp", () => showHelp(extensionVersion)),
+    vscode.commands.registerCommand("opencodeCopilot.browseModels", () => browseModels(providers)),
+    vscode.commands.registerCommand("opencodeCopilot.manageModelVisibility", () => manageModelVisibility(providers)),
+    vscode.commands.registerCommand("opencodeCopilot.estimateCost", () => estimateCost(providers)),
+    vscode.commands.registerCommand("opencodeCopilot.setThinkingPreset", () => setThinkingPreset()),
+    vscode.commands.registerCommand("opencodeCopilot.runHealthCheck", () => runHealthCheck(auth, providers, journal)),
+    vscode.commands.registerCommand("opencodeCopilot.exportUsageReport", () => exportUsageReport(providers)),
+    vscode.commands.registerCommand("opencodeCopilot.resetUsage", () => resetUsage(providers)),
+    vscode.commands.registerCommand("opencodeCopilot.clearCache", () => journal ? clearCache(providers, journal) : Promise.resolve()),
+    vscode.commands.registerCommand("opencodeCopilot.explainLastError", () => lastErrors ? explainLastError(lastErrors) : Promise.resolve()),
+    vscode.commands.registerCommand("opencodeCopilot.openSettings", () => openSettings()),
   ];
 }
 
@@ -44,22 +58,35 @@ async function manage(
   requestedMode?: OpenCodeMode,
   journal?: vscode.Memento,
   extensionVersion?: string,
+  lastErrors?: LastErrorStore,
 ): Promise<void> {
   const mode = requestedMode ?? currentMode();
   const provider = providers[mode];
   const profile = mode === "console" ? provider.getActiveProfile() : DEFAULT_CONSOLE_PROFILE;
   const signedIn = await auth.hasCredential(profile);
-  const choices = signedIn
+  const choices: Array<vscode.QuickPickItem & { action?: string }> = signedIn
     ? [
+        { label: "よく使う操作", kind: vscode.QuickPickItemKind.Separator },
+        { label: "$(search) モデルカタログを検索・比較", action: "browseModels" },
+        { label: "$(star-full) モデルのお気に入り・非表示を管理", action: "visibility" },
+        { label: "$(sparkle) 思考（Thinking）プリセットを切り替え", action: "thinkingPreset" },
+        { label: "$(calculator) トークン料金を試算", action: "estimateCost" },
         { label: `$(pulse) ${label(mode)} の使用量を表示`, action: "usage" },
         { label: `$(check) ${label(mode)} の接続テストを実行`, action: "test" },
         { label: `$(refresh) ${label(mode)} のモデル一覧を更新`, action: "refresh" },
         { label: "$(zap) インライン補完モデルを設定", action: "inlineModel" },
+        { label: "アカウントと接続", kind: vscode.QuickPickItemKind.Separator },
         ...(mode === "console" ? [{ label: "$(organization) Console の組織を切り替え", action: "org" }] : []),
         ...(mode === "console" ? [{ label: "$(account) 使用量・管理対象の Console プロファイルを選択", action: "profile" }, { label: "$(add) Console アカウントを追加", action: "addConsole" }] : []),
         { label: "$(device-mobile) 別の OpenCode Console アカウントでサインイン（デバイスコード）", action: "console-device" },
         { label: "$(eye) エントリーとアカウントの整合性を確認", action: "sync" },
         { label: "$(sign-out) サインアウト", action: "signout" },
+        { label: "診断・保守", kind: vscode.QuickPickItemKind.Separator },
+        { label: "$(heart) ヘルスチェックを実行", action: "health" },
+        { label: "$(graph) 使用量レポートを表示", action: "report" },
+        { label: "$(warning) 直近エラーの詳細・翻訳を表示", action: "lastError" },
+        { label: "$(trash) モデルキャッシュを削除して更新", action: "clearCache" },
+        { label: "$(gear) OpenCode の設定を開く", action: "settings" },
         { label: "$(output) OpenCode のログを表示", action: "logs" },
         { label: "$(question) ヘルプを表示", action: "help" },
       ]
@@ -67,27 +94,42 @@ async function manage(
         { label: "$(device-mobile) OpenCode Console アカウントでサインイン（デバイスコード）", action: "console-device" },
         { label: "$(add) 名前付き Console アカウントを追加", action: "addConsole" },
         { label: "$(account) 使用量・管理対象の Console プロファイルを選択", action: "profile" },
+        { label: "ツール・診断", kind: vscode.QuickPickItemKind.Separator },
+        { label: "$(search) モデルカタログを検索・比較", action: "browseModels" },
+        { label: "$(sparkle) 思考（Thinking）プリセットを切り替え", action: "thinkingPreset" },
+        { label: "$(heart) ヘルスチェックを実行", action: "health" },
+        { label: "$(warning) 直近エラーの詳細・翻訳を表示", action: "lastError" },
         ...(journal ? [{ label: "$(eye) エントリーとアカウントの整合性を確認", action: "sync" }] : []),
+        { label: "$(gear) OpenCode の設定を開く", action: "settings" },
         { label: "$(output) OpenCode のログを表示", action: "logs" },
         { label: "$(question) ヘルプを表示", action: "help" },
       ];
   const picked = await vscode.window.showQuickPick(choices, {
     title: `OpenCode — ${signedIn ? `${label(mode)} 接続済み` : "未接続"}${mode === "console" ? ` [${profile}]` : ""}`,
   });
-  if (!picked) return;
+  if (!picked?.action) return;
   if (picked.action === "logs") output.show(true);
   else if (picked.action === "help") await showHelp(extensionVersion);
+  else if (picked.action === "browseModels") await browseModels(providers);
+  else if (picked.action === "visibility") await manageModelVisibility(providers);
+  else if (picked.action === "thinkingPreset") await setThinkingPreset();
+  else if (picked.action === "estimateCost") await estimateCost(providers);
+  else if (picked.action === "health") await runHealthCheck(auth, providers, journal);
+  else if (picked.action === "report") await exportUsageReport(providers);
+  else if (picked.action === "lastError" && lastErrors) await explainLastError(lastErrors);
+  else if (picked.action === "clearCache" && journal) await clearCache(providers, journal);
+  else if (picked.action === "settings") await openSettings();
   else if (picked.action === "usage") await showUsage(provider, true);
-  else if (picked.action === "test") await testConnection(provider, mode, output);
-  else if (picked.action === "refresh") await refreshModels(provider);
+  else if (picked.action === "test") await testConnection(provider, mode, output, lastErrors);
+  else if (picked.action === "refresh") await refreshModels(provider, lastErrors);
   else if (picked.action === "inlineModel") await setInlineSuggestionsModel();
-  else if (picked.action === "org") await switchOrganization(auth, provider, output, profile);
+  else if (picked.action === "org") await switchOrganization(auth, provider, output, profile, lastErrors);
   else if (picked.action === "profile") await selectConsoleProfile(auth, providers.console);
-  else if (picked.action === "addConsole") await addConsoleAccount(auth, providers.console, output);
+  else if (picked.action === "addConsole") await addConsoleAccount(auth, providers.console, output, lastErrors);
   else if (picked.action === "signout") await signOut(auth, provider, mode, profile, journal);
   else if (picked.action === "sync" && journal) await showReconciliation(auth, journal);
-  else if (picked.action === "console-device") await signInWithConsole(auth, providers.console, output, profile);
-  else if (picked.action === "go-device") await signInWithConsoleForMode(auth, providers.go, output, "go");
+  else if (picked.action === "console-device") await signInWithConsole(auth, providers.console, output, profile, lastErrors);
+  else if (picked.action === "go-device") await signInWithConsoleForMode(auth, providers.go, output, "go", lastErrors);
 }
 
 async function signInWithConsole(
@@ -95,6 +137,7 @@ async function signInWithConsole(
   provider: OpenCodeProvider,
   output: vscode.OutputChannel,
   profile = DEFAULT_CONSOLE_PROFILE,
+  lastErrors?: LastErrorStore,
 ): Promise<void> {
   try {
     await runDeviceSignIn(auth, output, profile);
@@ -108,8 +151,7 @@ async function signInWithConsole(
       profile,
     );
   } catch (error) {
-    output.appendLine(`[console] ${messageOf(error)}`);
-    vscode.window.showErrorMessage(`OpenCode Console へのサインインに失敗しました: ${messageOf(error)}`);
+    reportCommandError("OpenCode Console へのサインインに失敗しました", "console", error, output, lastErrors);
   }
 }
 
@@ -161,6 +203,7 @@ async function signInWithConsoleForMode(
   provider: OpenCodeProvider,
   output: vscode.OutputChannel,
   mode: "go",
+  lastErrors?: LastErrorStore,
 ): Promise<void> {
   try {
     const account = await promptAccount(`Console アカウントで OpenCode ${label(mode)} にサインイン`, "default, personal, work");
@@ -172,8 +215,7 @@ async function signInWithConsoleForMode(
     const selected = await auth.getConsoleSession(account);
     await offerEntrySetup(`OpenCode ${label(mode)} を Console アカウント「${account}」で接続しました${selected?.orgName ? `（組織: ${selected.orgName}）` : ""}。モデル数: ${models.length} 件。`, account);
   } catch (error) {
-    output.appendLine(`[console] ${messageOf(error)}`);
-    vscode.window.showErrorMessage(`OpenCode ${label(mode)} へのサインインに失敗しました: ${messageOf(error)}`);
+    reportCommandError(`OpenCode ${label(mode)} へのサインインに失敗しました`, mode, error, output, lastErrors);
   }
 }
 
@@ -191,7 +233,7 @@ async function promptAccount(title: string, placeHolder = "default, personal, wo
   return value ? normalizeConsoleProfile(value) : undefined;
 }
 
-async function addConsoleAccount(auth: OpenCodeAuth, provider: OpenCodeProvider, output: vscode.OutputChannel): Promise<void> {
+async function addConsoleAccount(auth: OpenCodeAuth, provider: OpenCodeProvider, output: vscode.OutputChannel, lastErrors?: LastErrorStore): Promise<void> {
   const account = await promptAccount("OpenCode Console アカウントを追加", "personal または work");
   if (!account) return;
   const profile = account;
@@ -203,7 +245,7 @@ async function addConsoleAccount(auth: OpenCodeAuth, provider: OpenCodeProvider,
     );
     if (replace !== "置き換える") return;
   }
-  await signInWithConsole(auth, provider, output, profile);
+  await signInWithConsole(auth, provider, output, profile, lastErrors);
 }
 
 async function selectConsoleProfile(auth: OpenCodeAuth, provider: OpenCodeProvider): Promise<void> {
@@ -237,7 +279,7 @@ async function chooseOrganization(auth: OpenCodeAuth, orgs: readonly ConsoleOrg[
   await auth.selectOrganization(picked.org, profile);
 }
 
-async function switchOrganization(auth: OpenCodeAuth, provider: OpenCodeProvider, output: vscode.OutputChannel, profile = DEFAULT_CONSOLE_PROFILE): Promise<void> {
+async function switchOrganization(auth: OpenCodeAuth, provider: OpenCodeProvider, output: vscode.OutputChannel, profile = DEFAULT_CONSOLE_PROFILE, lastErrors?: LastErrorStore): Promise<void> {
   try {
     const session = await auth.getConsoleSession(profile);
     if (!session) throw new Error("先に OpenCode Console にサインインしてください");
@@ -245,8 +287,7 @@ async function switchOrganization(auth: OpenCodeAuth, provider: OpenCodeProvider
     const models = await provider.refreshModels();
     vscode.window.showInformationMessage(`OpenCode Console の組織を更新しました。利用可能なモデル: ${models.length} 件。`);
   } catch (error) {
-    output.appendLine(`[console] ${messageOf(error)}`);
-    vscode.window.showErrorMessage(`OpenCode Console の組織を切り替えられませんでした: ${messageOf(error)}`);
+    reportCommandError("OpenCode Console の組織を切り替えられませんでした", "console", error, output, lastErrors);
   }
 }
 
@@ -278,12 +319,12 @@ async function entriesReferencingProfile(state: vscode.Memento, profile: string)
     .map(([key]) => key);
 }
 
-async function refreshModels(provider: OpenCodeProvider): Promise<void> {
+async function refreshModels(provider: OpenCodeProvider, lastErrors?: LastErrorStore): Promise<void> {
   try {
     const models = await provider.refreshModels();
     vscode.window.showInformationMessage(`OpenCode のモデル一覧を更新しました（${models.length} 件）。`);
   } catch (error) {
-    vscode.window.showErrorMessage(`OpenCode のモデル更新に失敗しました: ${messageOf(error)}`);
+    reportCommandError("OpenCode のモデル更新に失敗しました", "models", error, undefined, lastErrors);
   }
 }
 
@@ -331,19 +372,18 @@ async function setInlineSuggestionsModel(): Promise<void> {
   void vscode.window.showInformationMessage(`OpenCode のインライン補完モデルを「${picked.action.id}」に設定しました${suffix}。次の入力から反映されます。`);
 }
 
-async function testConnection(provider: OpenCodeProvider, mode: OpenCodeMode, output: vscode.OutputChannel): Promise<void> {
+async function testConnection(provider: OpenCodeProvider, mode: OpenCodeMode, output: vscode.OutputChannel, lastErrors?: LastErrorStore): Promise<void> {
   try {
     const result = await provider.testConnection();
     output.appendLine(`[test] mode=${mode} model=${result.model} responseLength=${String(result.text.length)}`);
     vscode.window.showInformationMessage(`OpenCode ${label(mode)} の推論接続を確認しました（${result.model}）: ${result.text.slice(0, 80)}`);
   } catch (error) {
-    output.appendLine(`[test] mode=${mode} ${messageOf(error)}`);
-    vscode.window.showErrorMessage(`OpenCode の接続テストに失敗しました: ${messageOf(error)}`);
+    reportCommandError("OpenCode の接続テストに失敗しました", `test:${mode}`, error, output, lastErrors);
   }
 }
 
 interface UsageQuickPickItem extends vscode.QuickPickItem {
-  action?: "manage" | "diagnostics" | "help";
+  action?: "manage" | "diagnostics" | "help" | "report" | "resetUsage" | "browseModels" | "estimateCost" | "health" | "lastError";
 }
 
 async function showUsage(provider: OpenCodeProvider, management = false): Promise<void> {
@@ -351,8 +391,14 @@ async function showUsage(provider: OpenCodeProvider, management = false): Promis
   const picked = await vscode.window.showQuickPick<UsageQuickPickItem>([
     ...formatUsageRows(snapshot).map(toUsageQuickPickItem),
     { label: "操作", kind: vscode.QuickPickItemKind.Separator },
+    { label: "$(graph) 使用量レポートを表示（モデル別・推定料金）", action: "report", alwaysShow: true },
+    { label: "$(calculator) トークン料金を試算", action: "estimateCost", alwaysShow: true },
+    { label: "$(search) モデルカタログを検索・比較", action: "browseModels", alwaysShow: true },
+    { label: "$(heart) ヘルスチェックを実行", action: "health", alwaysShow: true },
+    { label: "$(warning) 直近エラーの詳細・翻訳を表示", action: "lastError", alwaysShow: true },
     { label: "$(account) OpenCode の接続を管理", action: "manage", alwaysShow: true },
     { label: "$(info) 診断情報を表示", action: "diagnostics", alwaysShow: true },
+    { label: "$(trash) ローカル使用量をリセット", action: "resetUsage", alwaysShow: true },
     { label: "$(question) ヘルプを表示", action: "help", alwaysShow: true },
   ], {
     title: snapshot.updatedAt ? `OpenCode 使用量 — 最終更新 ${new Date(snapshot.updatedAt).toLocaleTimeString("ja-JP")}` : "OpenCode 使用量",
@@ -362,6 +408,12 @@ async function showUsage(provider: OpenCodeProvider, management = false): Promis
   });
   if (picked?.action === "manage") await vscode.commands.executeCommand("opencodeCopilot.manage");
   else if (picked?.action === "diagnostics") await vscode.commands.executeCommand("opencodeCopilot.diagnostics");
+  else if (picked?.action === "report") await vscode.commands.executeCommand("opencodeCopilot.exportUsageReport");
+  else if (picked?.action === "estimateCost") await vscode.commands.executeCommand("opencodeCopilot.estimateCost");
+  else if (picked?.action === "browseModels") await vscode.commands.executeCommand("opencodeCopilot.browseModels");
+  else if (picked?.action === "health") await vscode.commands.executeCommand("opencodeCopilot.runHealthCheck");
+  else if (picked?.action === "lastError") await vscode.commands.executeCommand("opencodeCopilot.explainLastError");
+  else if (picked?.action === "resetUsage") await vscode.commands.executeCommand("opencodeCopilot.resetUsage");
   else if (picked?.action === "help") await vscode.commands.executeCommand("opencodeCopilot.showHelp");
 }
 
@@ -477,3 +529,18 @@ async function setMode(mode: OpenCodeMode): Promise<void> {
 }
 
 function label(mode: OpenCodeMode): string { return mode === "go" ? "Go" : "Console"; }
+
+function reportCommandError(
+  prefix: string,
+  source: string,
+  error: unknown,
+  output?: vscode.OutputChannel,
+  lastErrors?: LastErrorStore,
+): void {
+  const formatted = formatBilingualError(`${prefix}: ${messageOf(error)}`);
+  lastErrors?.record(source, formatted);
+  output?.appendLine(`[${source}] ${formatted}`);
+  void vscode.window.showErrorMessage(formatted, "詳細を表示").then((chosen) => {
+    if (chosen === "詳細を表示" && lastErrors) void explainLastError(lastErrors);
+  });
+}
