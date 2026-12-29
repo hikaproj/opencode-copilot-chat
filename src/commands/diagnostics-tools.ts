@@ -181,5 +181,5 @@ export async function explainLastError(lastErrors: LastErrorStore): Promise<void
 }
 
 export async function openSettings(): Promise<void> {
-  await vscode.commands.executeCommand("workbench.action.openSettings", "@ext:grikomsn.opencode-bridge-for-copilot-chat");
+  await vscode.commands.executeCommand("workbench.action.openSettings", "@ext:hikaproj.opencode-copilot-chat-ja");
 }

@@ -10,6 +10,8 @@ export function buildHelpDocument(version?: string): string {
     "",
     "OpenCode Console および OpenCode Go に登録されたモデルを、GitHub Copilot Chat のモデル選択画面からそのまま使うための拡張機能です。",
     "",
+    "> この拡張機能（`hikaproj.opencode-copilot-chat-ja`）は [grikomsn/opencode-copilot-chat](https://github.com/grikomsn/opencode-copilot-chat)（MIT ライセンス）の日本語・拡張フォーク版です。",
+    "",
     "## クイックスタート",
     "",
     "1. Copilot Chat のモデル選択画面から **言語モデルの管理（Manage Language Models）** → **モデルを追加（Add Models）** を開きます。",

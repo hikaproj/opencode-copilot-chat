@@ -26,7 +26,7 @@ clone needs `git clone --recurse-submodules` or `git submodule update --init`.
 
 User-visible changes use Changesets. The release workflow opens a version pull request; after it is merged, CI validates and packages the extension, publishes it to the Visual Studio Marketplace using the existing `VSCE_PAT` repository secret, and attaches the VSIX to a GitHub release.
 
-The extension ID is `grikomsn.opencode-bridge-for-copilot-chat`; release assets use `opencode-bridge-for-copilot-chat-<version>.vsix`. `npm run release` validates and publishes locally when `VSCE_PAT` is available.
+The extension ID is `hikaproj.opencode-copilot-chat-ja`; release assets use `opencode-copilot-chat-ja-<version>.vsix`. `npm run release` validates and publishes locally when `VSCE_PAT` is available.
 
 ## Native contract checks
 

@@ -4,7 +4,7 @@ Thanks for helping improve OpenCode Bridge for Copilot Chat.
 
 ## Before opening work
 
-- Use [Discussions](https://github.com/grikomsn/opencode-copilot-chat/discussions/categories/q-a) for setup and usage questions.
+- Use [Discussions](https://github.com/hikaproj/opencode-copilot-chat/discussions/categories/q-a) for setup and usage questions.
 - Search existing issues before filing a bug or feature request.
 - Report vulnerabilities according to [SECURITY.md](SECURITY.md), not in a public issue.
 - Keep changes focused. Open an issue first when a proposal changes authentication, provider behavior, or public configuration.
@@ -39,4 +39,4 @@ A pull request should:
 - Update documentation when commands, settings, security behavior, or user workflows change
 - Avoid unrelated dependency or formatting churn
 
-By participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). For contribution questions not suited to Discussions, contact [griko@nibras.co](mailto:griko@nibras.co).
+By participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). For contribution questions not suited to Discussions, open an issue in [hikaproj/opencode-copilot-chat](https://github.com/hikaproj/opencode-copilot-chat/issues).

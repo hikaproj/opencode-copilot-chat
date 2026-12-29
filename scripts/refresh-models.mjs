@@ -283,7 +283,7 @@ const main = async () => {
 function writeChangeset() {
   const date = new Date().toISOString().slice(0, 10);
   const file = path.join(ROOT, ".changeset", `resync-model-metadata-${date}.md`);
-  const body = `---\n"opencode-bridge-for-copilot-chat": patch\n---\n\n${CHANGESET_SUMMARY}\n`;
+  const body = `---\n"opencode-copilot-chat-ja": patch\n---\n\n${CHANGESET_SUMMARY}\n`;
   if (!existsSync(file) || readFileSync(file, "utf8") !== body) writeFileSync(file, body);
   return path.relative(ROOT, file);
 }

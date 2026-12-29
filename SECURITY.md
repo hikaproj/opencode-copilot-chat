@@ -2,11 +2,11 @@
 
 ## Supported versions
 
-Security fixes target the latest version published on the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=grikomsn.opencode-bridge-for-copilot-chat). Update to the latest release before reporting an issue that may already be fixed.
+Security fixes target the latest release published on [GitHub Releases](https://github.com/hikaproj/opencode-copilot-chat/releases). Update to the latest release before reporting an issue that may already be fixed.
 
 ## Reporting a vulnerability
 
-Email [security@nibras.co](mailto:security@nibras.co). Do not open a public issue or discussion.
+Report vulnerabilities privately via [GitHub Security Advisories](https://github.com/hikaproj/opencode-copilot-chat/security/advisories/new). Do not open a public issue or discussion.
 
 Include, when applicable:
 

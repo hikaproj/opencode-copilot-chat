@@ -51,8 +51,8 @@ jobs:
           short_sha="${COMMIT_SHA:0:7}"
           build_date="$(date -u +'%Y-%m-%d')"
           timestamp="$(date -u +'%Y-%m-%d %H:%M:%S UTC')"
-          versioned_vsix="opencode-bridge-for-copilot-chat-${version}-nightly.${short_sha}.vsix"
-          latest_vsix="opencode-bridge-for-copilot-chat-nightly.vsix"
+          versioned_vsix="opencode-copilot-chat-ja-${version}-nightly.${short_sha}.vsix"
+          latest_vsix="opencode-copilot-chat-ja-nightly.vsix"
           {
             echo "version=${version}"
             echo "short_sha=${short_sha}"

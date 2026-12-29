@@ -1,19 +1,23 @@
 {
-  "name": "opencode-bridge-for-copilot-chat",
+  "name": "opencode-copilot-chat-ja",
   "displayName": "OpenCode Bridge for Copilot Chat（日本語版）",
-  "description": "OpenCode Console（登録済み全モデル）と OpenCode Go のモデルを GitHub Copilot Chat で利用できるようにします。",
+  "description": "grikomsn/opencode-copilot-chat の日本語フォーク版。OpenCode Console（登録済み全モデル）と OpenCode Go のモデルを GitHub Copilot Chat で利用できるようにします。",
   "version": "2.1.10",
-  "publisher": "grikomsn",
+  "publisher": "hikaproj",
+  "author": {
+    "name": "hikaproj",
+    "url": "https://hikaproj.com"
+  },
   "license": "MIT",
   "icon": "assets/icon.png",
   "repository": {
     "type": "git",
-    "url": "https://github.com/grikomsn/opencode-copilot-chat.git"
+    "url": "https://github.com/hikaproj/opencode-copilot-chat.git"
   },
   "bugs": {
-    "url": "https://github.com/grikomsn/opencode-copilot-chat/issues"
+    "url": "https://github.com/hikaproj/opencode-copilot-chat/issues"
   },
-  "homepage": "https://github.com/grikomsn/opencode-copilot-chat#readme",
+  "homepage": "https://github.com/hikaproj/opencode-copilot-chat#readme",
   "engines": {
     "vscode": "^1.125.0"
   },
