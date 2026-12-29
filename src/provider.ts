@@ -279,11 +279,12 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
       const key = cooldownKeyFor(candidate);
       tried.push(candidate.name);
       this.output.appendLine(`[auto] target=${information.catalogId} try=${index + 1}/${attempts.length} model=${candidate.id}`);
-      if (notifySwitch) {
+      const win = vscode.window as Partial<typeof vscode.window> | undefined;
+      if (notifySwitch && typeof win?.setStatusBarMessage === "function") {
         const notice = index === 0
           ? `OpenCode Auto: ${candidate.name} を使用中`
           : `OpenCode Auto: ${lastReason} → ${candidate.name} に切り替えました`;
-        vscode.window.setStatusBarMessage(notice, 5000);
+        win.setStatusBarMessage(notice, 5000);
       }
       const sawOutput = { value: false };
       try {

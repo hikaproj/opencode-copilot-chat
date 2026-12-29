@@ -16,11 +16,14 @@ export async function responseError(prefix: string, response: Response): Promise
   } catch {
     try { detail = (await response.clone().text()).slice(0, 300); } catch { /* keep the status */ }
   }
-  const error = new Error(`${prefix} (${response.status})${detail ? `: ${detail}` : ""}`) as HttpResponseError & { status?: number; retryAfterMs?: number };
-  error.status = response.status;
   const retryAfterMs = parseRetryAfterMs(response.headers?.get?.("retry-after"));
-  if (retryAfterMs !== undefined) error.retryAfterMs = retryAfterMs;
-  return error;
+  return Object.assign(
+    new Error(`${prefix} (${response.status})${detail ? `: ${detail}` : ""}`),
+    {
+      status: response.status,
+      ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+    },
+  );
 }
 
 /**

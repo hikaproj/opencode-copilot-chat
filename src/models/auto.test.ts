@@ -15,17 +15,24 @@ import type { OpenCodeModel } from "./catalog";
 
 function makeModel(overrides: Partial<OpenCodeModel> & Pick<OpenCodeModel, "id" | "providerId" | "name">): OpenCodeModel {
   return {
-    rawModelId: overrides.id,
-    providerName: overrides.providerId === "opencode" ? "OpenCode" : overrides.providerId,
-    family: "test",
-    contextLength: 100_000,
-    maxOutputTokens: 8_192,
-    reasoning: true,
-    imageInput: false,
-    toolCalling: true,
-    endpoint: "chat-completions",
-    baseUrl: "https://example.test/v1",
-    ...overrides,
+    id: overrides.id,
+    rawModelId: overrides.rawModelId ?? overrides.id,
+    providerId: overrides.providerId,
+    providerName: overrides.providerName ?? (overrides.providerId === "opencode" ? "OpenCode" : overrides.providerId),
+    name: overrides.name,
+    family: overrides.family ?? "test",
+    contextLength: overrides.contextLength ?? 100_000,
+    ...(overrides.maxInputTokens !== undefined ? { maxInputTokens: overrides.maxInputTokens } : {}),
+    maxOutputTokens: overrides.maxOutputTokens ?? 8_192,
+    reasoning: overrides.reasoning ?? true,
+    ...(overrides.reasoningOptions !== undefined ? { reasoningOptions: overrides.reasoningOptions } : {}),
+    imageInput: overrides.imageInput ?? false,
+    toolCalling: overrides.toolCalling ?? true,
+    endpoint: overrides.endpoint ?? "chat-completions",
+    baseUrl: overrides.baseUrl ?? "https://example.test/v1",
+    ...(overrides.headers !== undefined ? { headers: overrides.headers } : {}),
+    ...(overrides.body !== undefined ? { body: overrides.body } : {}),
+    ...(overrides.cost !== undefined ? { cost: overrides.cost } : {}),
   };
 }
 
