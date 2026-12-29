@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { apiBaseForMode, buildAuthHeaders, buildRequestHeaders, DEFAULT_CONSOLE_SERVER, endpointUrl, normalizeMode, resolveConsoleVerificationUrl, resolveEndpointKind } from "./protocol";
+import { apiBaseForMode, buildAuthHeaders, buildRequestHeaders, consoleModelsUrl, DEFAULT_CONSOLE_SERVER, endpointUrl, modelsUrlForMode, normalizeMode, resolveConsoleVerificationUrl, resolveEndpointKind } from "./protocol";
 
 test("maps legacy zen mode values onto the Console gateway", () => {
   assert.equal(normalizeMode("zen"), "console");
@@ -9,6 +9,10 @@ test("maps legacy zen mode values onto the Console gateway", () => {
   assert.equal(normalizeMode(undefined), "console");
   assert.equal(apiBaseForMode("console"), "https://opencode.ai/inference/v1");
   assert.equal(apiBaseForMode("go"), "https://opencode.ai/inference/go/v1");
+  assert.equal(consoleModelsUrl(), "https://opencode.ai/console/api/v1/models");
+  assert.equal(modelsUrlForMode("console", undefined, true), "https://opencode.ai/console/api/v1/models");
+  assert.equal(modelsUrlForMode("console", undefined, false), "https://opencode.ai/inference/v1/models");
+  assert.equal(modelsUrlForMode("go"), "https://opencode.ai/inference/go/v1/models");
 });
 
 test("resolves Console device verification URLs onto the /console subpath", () => {
@@ -21,8 +25,8 @@ test("resolves Console device verification URLs onto the /console subpath", () =
 });
 
 test("rejects non-HTTP Console verification URLs", () => {
-  assert.throws(() => resolveConsoleVerificationUrl(DEFAULT_CONSOLE_SERVER, "javascript:alert(1)"), /non-HTTP/);
-  assert.throws(() => resolveConsoleVerificationUrl(DEFAULT_CONSOLE_SERVER, "http://["), /invalid verification URL/);
+  assert.throws(() => resolveConsoleVerificationUrl(DEFAULT_CONSOLE_SERVER, "javascript:alert(1)"), /HTTP 以外/);
+  assert.throws(() => resolveConsoleVerificationUrl(DEFAULT_CONSOLE_SERVER, "http://["), /無効な検証 URL/);
 });
 
 test("uses OpenCode gateway authentication conventions", () => {

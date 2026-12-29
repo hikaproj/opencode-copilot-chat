@@ -2,6 +2,7 @@ export const OPENCODE_ORIGIN = "https://opencode.ai";
 export const OPENCODE_INFERENCE_BASE = `${OPENCODE_ORIGIN}/inference`;
 export const DEFAULT_CONSOLE_SERVER = `${OPENCODE_ORIGIN}/console`;
 export const CONSOLE_API_BASE_URL = `${OPENCODE_INFERENCE_BASE}/v1`;
+export const CONSOLE_MODELS_URL = `${DEFAULT_CONSOLE_SERVER}/api/v1/models`;
 export const GO_API_BASE_URL = `${OPENCODE_INFERENCE_BASE}/go/v1`;
 export const OPENCODE_CLIENT_ID = "opencode-cli";
 export const OPENCODE_CLIENT = "opencode-copilot-chat";
@@ -31,16 +32,25 @@ export function resolveConsoleVerificationUrl(server: string, verification: stri
   try {
     url = new URL(verification, `${server.replace(/\/+$/, "")}/`);
   } catch {
-    throw new Error("OpenCode Console returned an invalid verification URL");
+    throw new Error("OpenCode Console から無効な検証 URL が返されました");
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new Error("OpenCode Console returned a non-HTTP verification URL");
+    throw new Error("OpenCode Console から HTTP 以外の検証 URL が返されました");
   }
   return url.href;
 }
 
 export function apiBaseForMode(mode: OpenCodeMode): string {
   return mode === "go" ? GO_API_BASE_URL : CONSOLE_API_BASE_URL;
+}
+
+export function consoleModelsUrl(server = DEFAULT_CONSOLE_SERVER): string {
+  return `${server.replace(/\/+$/, "")}/api/v1/models`;
+}
+
+export function modelsUrlForMode(mode: OpenCodeMode, server?: string, authenticated = true): string {
+  if (mode === "go") return `${GO_API_BASE_URL}/models`;
+  return authenticated ? consoleModelsUrl(server) : `${CONSOLE_API_BASE_URL}/models`;
 }
 
 export function buildAuthHeaders(endpoint: EndpointKind, token: string): Record<string, string> {

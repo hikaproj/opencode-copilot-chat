@@ -7,7 +7,7 @@ test("both gateways expose candidates with the recommended default first", () =>
   for (const gateway of ["go", "console"] as const) {
     const candidates = INLINE_MODEL_CANDIDATES[gateway];
     assert.ok(candidates.length >= 2, `${gateway} should list alternatives`);
-    assert.equal(candidates[0]?.badge.includes("★ recommended"), true, `${gateway} should lead with a recommendation`);
+    assert.equal(candidates[0]?.badge.includes("★ おすすめ"), true, `${gateway} should lead with a recommendation`);
   }
   assert.equal(INLINE_MODEL_CANDIDATES.go[0]?.id, DEFAULT_INLINE_MODEL);
 });
@@ -35,7 +35,7 @@ test("candidate ids are unique within a gateway", () => {
 test("pins an unlisted current value above the vetted list", () => {
   const choices = inlineModelChoicesForGateway("go", "some-custom-model");
   assert.equal(choices[0]?.id, "some-custom-model");
-  assert.equal(choices[0]?.description, "current value");
+  assert.equal(choices[0]?.description, "現在の設定値");
   assert.equal(choices[1]?.id, "qwen3.7-plus");
 });
 

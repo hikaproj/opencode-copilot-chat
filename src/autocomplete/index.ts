@@ -65,7 +65,7 @@ export function registerInlineCompletions(context: vscode.ExtensionContext, deps
       const gateway = parseInlineGateway(readSetting(INLINE_SUGGESTIONS_GATEWAY_SETTING, DEFAULT_INLINE_GATEWAY));
       const apiKey = await deps.resolveApiKey(gateway);
       if (!apiKey) {
-        log("[completions] no OpenCode API key for the selected gateway — skipping");
+        log("[補完] 選択したゲートウェイ用の OpenCode API キーが見つからないためスキップします");
         return { text: undefined, durationMs: 0 };
       }
       const url = endpointUrl(apiBaseForMode(gateway), "chat-completions", ctx.modelId);

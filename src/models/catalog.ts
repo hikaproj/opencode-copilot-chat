@@ -1,4 +1,4 @@
-import { apiBaseForMode, resolveEndpointKind, type EndpointKind, type OpenCodeMode } from "../transport/protocol";
+import { apiBaseForMode, consoleModelsUrl, modelsUrlForMode, resolveEndpointKind, type EndpointKind, type OpenCodeMode } from "../transport/protocol";
 import type { Credential } from "../auth/auth";
 import { ALIAS_MODELS, ModelsDevMetadata, type MetadataCache, type ModelSource, type ProviderSource } from "./metadata";
 import type { ModelCost } from "./pricing";
@@ -73,7 +73,7 @@ export class ModelCatalog {
     const models = mode === "console" && credential?.server && !credentialIsApiKey(credential)
       ? await this.loadConsole(credential, signal)
       : await this.loadPublic(mode, credential, freeOnly, signal);
-    if (!models.length) throw new Error(`OpenCode ${mode} returned no usable models`);
+    if (!models.length) throw new Error(`OpenCode ${mode} から利用可能なモデルが返されませんでした`);
     this.current.set(mode, models);
     this.refreshedAt.set(mode, Date.now());
     this.scopes.set(mode, catalogScope(mode, credential, freeOnly));
@@ -112,7 +112,20 @@ export class ModelCatalog {
     const providerId = mode === "go" ? "opencode-go" : "opencode";
     const snapshot = await this.metadata.getOrRefresh();
     const provider = snapshot.providers[providerId];
-    const liveModels = await this.loadLiveModels(mode, credential?.token, signal);
+    const url = modelsUrlForMode(mode, credential?.server, Boolean(credential?.token));
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (credential?.token) headers.Authorization = `Bearer ${credential.token}`;
+    if (credential?.orgId) headers["x-org-id"] = credential.orgId;
+    const response = await this.fetcher(url, { headers, signal });
+    if (!response.ok) throw new Error(`OpenCode ${mode} のモデル一覧の取得に失敗しました (${response.status})`);
+    const payload = await response.json() as unknown;
+    if (mode === "console" && credential?.token) {
+      const consoleProviders = extractConsoleProviders(payload);
+      if (consoleProviders) {
+        return modelsFromConsoleProviders(consoleProviders, snapshot.providers, freeOnly);
+      }
+    }
+    const liveModels = parseOpenAiModelList(mode, payload);
     const combined = Object.fromEntries(Object.entries(liveModels).map(([id, live]) => {
       const cached = provider?.models?.[id] ?? provider?.models?.[live.id ?? ""];
       return [id, mergeModelSources(cached, live, id)];
@@ -123,46 +136,115 @@ export class ModelCatalog {
     return modelsFromProvider(mode, providerId, provider ?? { id: providerId }, combined, freeOnly && mode === "console");
   }
 
-  private async loadLiveModels(mode: OpenCodeMode, token: string | undefined, signal?: AbortSignal): Promise<Record<string, ModelSource>> {
-    const headers: Record<string, string> = { Accept: "application/json" };
-    if (token) headers.Authorization = `Bearer ${token}`;
-    const response = await this.fetcher(`${apiBaseForMode(mode).replace(/\/+$/, "")}/models`, {
-      headers,
-      signal,
-    });
-    if (!response.ok) throw new Error(`OpenCode ${mode} model discovery failed (${response.status})`);
-    const payload = await response.json() as { data?: unknown[] };
-    const models = Object.fromEntries((payload.data ?? []).flatMap((item): Array<[string, ModelSource]> => {
-      if (typeof item === "string" && item) return [[item, { id: item }]];
-      if (!item || typeof item !== "object" || Array.isArray(item)) return [];
-      const source = item as ModelSource;
-      return typeof source.id === "string" && source.id ? [[source.id, source]] : [];
-    }));
-    if (!Object.keys(models).length) throw new Error(`OpenCode ${mode} returned no usable models`);
-    return models;
-  }
-
   private async loadConsole(credential: Credential, signal?: AbortSignal): Promise<OpenCodeModel[]> {
-    if (!credential.token || !credential.server) throw new Error("Sign in to OpenCode Console before loading organization models");
-    if (!credential.orgId) throw new Error("Select an OpenCode Console organization before loading models");
+    if (!credential.token || !credential.server) throw new Error("組織のモデルを読み込む前に OpenCode Console にサインインしてください");
+    if (!credential.orgId) throw new Error("モデルを読み込む前に OpenCode Console の組織を選択してください");
+    let metadataProviders: Readonly<Record<"opencode" | "opencode-go", ProviderSource | undefined>> | undefined;
+    try {
+      metadataProviders = (await this.metadata.getOrRefresh()).providers;
+    } catch {
+      // Organization model availability must not depend on models.dev reachability.
+    }
     const headers: Record<string, string> = { Accept: "application/json", Authorization: `Bearer ${credential.token}` };
     headers["x-org-id"] = credential.orgId;
-    const response = await this.fetcher(`${credential.server.replace(/\/+$/, "")}/api/config`, { headers, signal });
-    if (response.status === 404) throw new Error("This OpenCode Console server does not expose organization configuration");
-    if (!response.ok) throw new Error(`OpenCode Console model configuration failed (${response.status})`);
-    const payload = await response.json() as { config?: { provider?: Record<string, ProviderSource> } };
-    const providers = payload.config?.provider ?? {};
-    // The org config lists every provider the Console manages, including
-    // `opencode-go` and BYOK entries. The Console model group serves the
-    // pay-as-you-go gateway only; Go has its own provider group and public
-    // discovery, so other provider ids are excluded here.
-    const primary = providers.opencode;
-    if (!primary) return [];
-    const entries = modelsFromProvider("console", "opencode", primary, primary.models ?? {}, false);
-    const counts = new Map<string, number>();
-    for (const model of entries) counts.set(model.rawModelId, (counts.get(model.rawModelId) ?? 0) + 1);
-    return entries.map((model) => counts.get(model.rawModelId)! > 1 ? { ...model, id: `${model.providerId}/${model.rawModelId}` } : model);
+    let response = await this.fetcher(consoleModelsUrl(credential.server), { headers, signal });
+    if (response.status === 404) {
+      // Legacy Console servers expose the same provider map at /api/config.
+      response = await this.fetcher(`${credential.server.replace(/\/+$/, "")}/api/config`, { headers, signal });
+    }
+    if (response.status === 404) throw new Error("この OpenCode Console サーバーは組織設定を公開していません");
+    if (!response.ok) throw new Error(`OpenCode Console のモデル設定の取得に失敗しました (${response.status})`);
+    const payload = await response.json() as unknown;
+    const providers = extractConsoleProviders(payload);
+    if (!providers) return [];
+    return modelsFromConsoleProviders(providers, metadataProviders, false);
   }
+}
+
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function parseOpenAiModelList(mode: OpenCodeMode, payload: unknown): Record<string, ModelSource> {
+  const data = isPlainObject(payload) && Array.isArray(payload.data) ? payload.data : [];
+  const models = Object.fromEntries(data.flatMap((item): Array<[string, ModelSource]> => {
+    if (typeof item === "string" && item) return [[item, { id: item }]];
+    if (!isPlainObject(item)) return [];
+    const source = item as ModelSource;
+    return typeof source.id === "string" && source.id ? [[source.id, source]] : [];
+  }));
+  if (!Object.keys(models).length) throw new Error(`OpenCode ${mode} から利用可能なモデルが返されませんでした`);
+  return models;
+}
+
+/**
+ * Extracts a provider map from either the Console Model List API
+ * (`{ opencode: { models }, "opencode-go": { models }, "console-*": { models } }`)
+ * or the legacy `/api/config` envelope (`{ config: { provider: ... } }`).
+ * Returns `undefined` for OpenAI-style `{ data: [...] }` responses.
+ */
+export function extractConsoleProviders(payload: unknown): Record<string, ProviderSource> | undefined {
+  if (!isPlainObject(payload)) return undefined;
+  let candidate: Record<string, unknown> | undefined;
+  if (isPlainObject(payload.config) && isPlainObject(payload.config.provider)) {
+    candidate = payload.config.provider;
+  } else if (isPlainObject(payload.provider)) {
+    candidate = payload.provider;
+  } else if (Array.isArray(payload.data)) {
+    return undefined;
+  } else {
+    candidate = payload;
+  }
+  const providers: Record<string, ProviderSource> = {};
+  for (const [providerId, value] of Object.entries(candidate)) {
+    if (UNSAFE_KEYS.has(providerId) || !isProviderSource(value)) continue;
+    providers[providerId] = value;
+  }
+  return Object.keys(providers).length ? providers : undefined;
+}
+
+function modelsFromConsoleProviders(
+  providers: Readonly<Record<string, ProviderSource>>,
+  metadataProviders: Readonly<Record<"opencode" | "opencode-go", ProviderSource | undefined>> | undefined,
+  freeOnly: boolean,
+): OpenCodeModel[] {
+  const entries: OpenCodeModel[] = [];
+  for (const [providerId, provider] of Object.entries(providers)) {
+    const providerMode: OpenCodeMode = providerId === "opencode-go" ? "go" : "console";
+    const metaKey = providerId === "opencode" || providerId === "opencode-go" ? providerId : undefined;
+    const metaProvider = metaKey ? metadataProviders?.[metaKey] : undefined;
+    const rawSources = provider.models ?? {};
+    const merged: Record<string, ModelSource> = {};
+    for (const [id, live] of Object.entries(rawSources)) {
+      if (UNSAFE_KEYS.has(id) || !isPlainObject(live)) continue;
+      const cached = metaProvider?.models?.[id] ?? metaProvider?.models?.[live.id ?? ""];
+      merged[id] = cached ? mergeModelSources(cached, live, id) : live;
+    }
+    if (metaKey) {
+      for (const [alias, canonical] of Object.entries(ALIAS_MODELS[metaKey])) {
+        if (alias in merged && canonical in merged) delete merged[alias];
+      }
+    }
+    const effectiveProvider: ProviderSource = metaProvider
+      ? { ...metaProvider, ...provider, options: { ...(metaProvider.options ?? {}), ...(provider.options ?? {}) } }
+      : provider;
+    // Apply free-only filtering only to OpenCode pay-as-you-go (`opencode`)
+    // models; custom Console connections (`console-*`) and Go keep all models.
+    entries.push(...modelsFromProvider(providerMode, providerId, effectiveProvider, merged, freeOnly && providerId === "opencode"));
+  }
+  return disambiguateModelIds(entries);
+}
+
+function disambiguateModelIds(entries: OpenCodeModel[]): OpenCodeModel[] {
+  const counts = new Map<string, number>();
+  for (const model of entries) counts.set(model.rawModelId, (counts.get(model.rawModelId) ?? 0) + 1);
+  return entries.map((model) => counts.get(model.rawModelId)! > 1 ? { ...model, id: `${model.providerId}/${model.rawModelId}` } : model);
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+function isProviderSource(value: unknown): value is ProviderSource {
+  return isPlainObject(value) && isPlainObject(value.models);
 }
 
 /**

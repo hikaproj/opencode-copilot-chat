@@ -3,17 +3,22 @@
 ## Live metadata
 
 The extension discovers the catalog available to each configured provider entry
-from that gateway's live `models` endpoint: `https://opencode.ai/inference/v1/models`
-for Console and `https://opencode.ai/inference/go/v1/models` for Go. The former
-Zen gateway is now Console's pay-as-you-go inference service. Live responses
-provide names, context windows, maximum output lengths, reasoning support and
-effort options, image input, and tool-calling support used by Copilot Chat.
-Console free-tier entries can be filtered to cost-free models only.
+from OpenCode's live `models` endpoints: `https://opencode.ai/console/api/v1/models`
+for authenticated Console entries (both service-account API keys and device-code
+sessions), `https://opencode.ai/inference/v1/models` for unauthenticated public
+Console discovery, and `https://opencode.ai/inference/go/v1/models` for Go. The
+former Zen gateway is now Console's pay-as-you-go inference service. Live
+responses provide names, context windows, maximum output lengths, reasoning
+support and effort options, image input, and tool-calling support used by
+Copilot Chat. Console free-tier filtering (`opencode.freeOnly`) applies only to
+pay-as-you-go `opencode` models on API-key entries; custom Console-registered
+providers (`console-*`) and `opencode-go` remain visible.
 
-Console device-code profiles skip public discovery: models come from the selected
-organization's configuration on the Console server and never show public or
-other-organization models. Console service-account key entries use the public
-discovery catalog like Go.
+Console device-code profiles skip public discovery and request
+`/console/api/v1/models` with `x-org-id` (falling back to legacy `/api/config`
+on HTTP 404). Every provider returned by Console (`opencode`, `opencode-go`, and
+`console-*` connections) is exposed, and colliding raw model IDs are qualified
+as `<providerId>/<modelId>`.
 
 Requests resolve each model's SDK metadata to its wire protocol, with model-family
 fallbacks when metadata is unavailable. Generic OpenCode gateway bases are mapped

@@ -43,7 +43,7 @@ test("does not repeat completed Responses API text after a delta", () => {
 test("rejects truncated tool arguments instead of emitting a malformed call", () => {
   const parser = new OpenCodeStreamParser("chat-completions");
   parser.push('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call","function":{"name":"lookup","arguments":"{\\"city\\":\\"Jak"}}]}}]}\n\n');
-  assert.throws(() => parser.finish(), /incomplete arguments for tool lookup/);
+  assert.throws(() => parser.finish(), /ツール「lookup」の引数が不完全/);
 });
 
 test("normalizes a complete empty tool argument payload", () => {
@@ -92,18 +92,18 @@ test("accepts dialect-specific success finish reasons", () => {
 
 test("surfaces output-limit finish reasons instead of a silent truncation", () => {
   for (const reason of ["length", "max_tokens", "max_output_tokens", "MAX_TOKENS"]) {
-    assert.throws(() => validateStreamCompletion("zen-x", reason), /output token limit/);
+    assert.throws(() => validateStreamCompletion("zen-x", reason), /出力トークン上限/);
   }
 });
 
 test("surfaces content-filter finish reasons", () => {
   for (const reason of ["content_filter", "SAFETY", "recitation", "blocklist", "prohibited_content", "spii", "refusal"]) {
-    assert.throws(() => validateStreamCompletion("zen-x", reason), /content filter/);
+    assert.throws(() => validateStreamCompletion("zen-x", reason), /コンテンツフィルター/);
   }
 });
 
 test("flags a truncated stream that never reported a completion reason", () => {
-  assert.throws(() => validateStreamCompletion("zen-x", undefined), /ended before zen-x reported a completion reason/);
+  assert.throws(() => validateStreamCompletion("zen-x", undefined), /zen-x が完了理由を返す前に OpenCode の応答ストリームが終了しました/);
 });
 
 test("detects a chat stream that ends after partial text with no finish reason", () => {
@@ -111,7 +111,7 @@ test("detects a chat stream that ends after partial text with no finish reason",
   parser.push('data: {"choices":[{"delta":{"content":"partial answer"}}]}\n\n');
   parser.finish();
   assert.equal(parser.completed, false);
-  assert.throws(() => validateStreamCompletion("zen-x", parser.finishReason), /ended before zen-x reported a completion reason/);
+  assert.throws(() => validateStreamCompletion("zen-x", parser.finishReason), /zen-x が完了理由を返す前に OpenCode の応答ストリームが終了しました/);
 });
 
 test("emits parallel Responses tool calls individually as each completes", () => {

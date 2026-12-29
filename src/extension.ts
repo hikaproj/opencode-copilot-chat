@@ -36,7 +36,7 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
   ])) as Record<keyof typeof OPENCODE_PROVIDER_DEFINITIONS, OpenCodeProvider>;
   const usageStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
-  usageStatus.name = "OpenCode usage";
+  usageStatus.name = "OpenCode 使用量";
   usageStatus.command = "opencodeCopilot.showUsage";
   renderUsageStatus(usageStatus, providers.console.getUsageSnapshot());
   updateUsageStatusVisibility(usageStatus);
@@ -77,7 +77,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     ...Object.values(OPENCODE_PROVIDER_DEFINITIONS).map((definition) =>
       vscode.lm.registerLanguageModelChatProvider(definition.vendor, providers[definition.mode])),
-    ...registerCommands(auth, providers, output, () => activeUsageProvider, context.globalState),
+    ...registerCommands(auth, providers, output, () => activeUsageProvider, context.globalState, version),
     registerInlineCompletions(context, {
       resolveApiKey: async (gateway) => {
         // Only device sessions are managed here; inline completions reuse the
@@ -89,7 +89,7 @@ export function activate(context: vscode.ExtensionContext): void {
       userAgent,
     }),
   );
-  output.appendLine(`[activate] OpenCode Bridge for Copilot Chat ${version} on VS Code ${vscode.version}`);
+  output.appendLine(`[起動] OpenCode Bridge for Copilot Chat ${version} (VS Code ${vscode.version})`);
 }
 
 function renderUsageStatus(item: vscode.StatusBarItem, snapshot: OpenCodeUsageSnapshot): void {

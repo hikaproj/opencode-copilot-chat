@@ -24,16 +24,16 @@ export type ThinkingFamily = "deepseek" | "glm" | "kimi" | "minimax" | "mimo" | 
 
 const EFFORT_VALUES = new Set<ReasoningEffort>(["off", "on", "auto", "none", "minimal", "low", "medium", "high", "xhigh", "max"]);
 const EFFORT_DESCRIPTIONS: Record<ReasoningEffort, string> = {
-  off: "Fastest responses without optional thinking",
-  on: "Enable thinking with the provider default",
-  auto: "Let the model choose how much to think",
-  none: "Disable additional reasoning",
-  minimal: "Minimal reasoning for faster responses",
-  low: "Faster responses with lighter reasoning",
-  medium: "Balanced speed and reasoning depth",
-  high: "Greater reasoning depth for complex tasks",
-  xhigh: "Extra-high reasoning effort",
-  max: "Maximum reasoning effort",
+  off: "任意の思考を行わず、最も高速に応答します",
+  on: "プロバイダー既定の設定で思考を有効にします",
+  auto: "思考量をモデルに自動判断させます",
+  none: "追加の推論を無効にします",
+  minimal: "高速応答のため最小限の推論を使用します",
+  low: "高速応答のため軽めの推論を使用します",
+  medium: "応答速度と推論の深さのバランスを取ります",
+  high: "複雑なタスク向けに深めの推論を使用します",
+  xhigh: "超高の推論を使用します",
+  max: "最大の推論を使用します",
 };
 
 export function resolveThinkingSelection(
@@ -80,27 +80,27 @@ export function modelConfigurationSchema(
       ...(spec ? {
         reasoningEffort: {
           type: "string",
-          title: spec.efforts.every((effort) => effort === "off" || effort === "on" || effort === "auto") ? "Thinking" : "Thinking Effort",
+          title: spec.efforts.every((effort) => effort === "off" || effort === "on" || effort === "auto") ? "思考" : "思考量",
           enum: [...spec.efforts],
           default: defaultEffort,
-          enumItemLabels: spec.efforts.map((effort) => alwaysOnKimi ? "Always On (K2.7)" : effortLabel(effort)),
+          enumItemLabels: spec.efforts.map((effort) => alwaysOnKimi ? "常にオン (K2.7)" : effortLabel(effort)),
           enumDescriptions: spec.efforts.map((effort) => alwaysOnKimi
-            ? "Kimi K2.7-code requires thinking enabled (Moonshot API constraint)"
+            ? "Kimi K2.7-code は思考の有効化が必須です（Moonshot API の制約）"
             : EFFORT_DESCRIPTIONS[effort]),
-          description: "Choose this model's thinking mode or reasoning effort.",
+          description: "このモデルの思考モードまたは推論量を選択します。",
           group: "navigation",
         },
         ...(spec.budgets ? {
           thinkingBudget: {
             type: "string",
-            title: "Thinking Budget",
+            title: "思考予算",
             enum: spec.budgets.map(String),
             default: String(defaultBudget),
             enumItemLabels: spec.budgets.map(formatBudget),
             enumDescriptions: spec.budgets.map((budget) => budget === "auto"
-              ? "Use the provider default thinking budget"
-              : `Allow up to ${budget.toLocaleString("en-US")} thinking tokens`),
-            description: "Maximum token budget used when thinking is enabled.",
+              ? "プロバイダー既定の思考予算を使用します"
+              : `最大 ${budget.toLocaleString("ja-JP")} 思考トークンまで許可します`),
+            description: "思考有効時に使用できる最大トークン予算です。",
             ...(contextOptions ? {} : { group: "tokens" }),
           },
         } : {}),
@@ -108,7 +108,7 @@ export function modelConfigurationSchema(
       ...(contextOptions ? {
         contextSize: {
           type: ["string", "number"],
-          title: "Context Window",
+          title: "コンテキスト長",
           enum: contextOptions.map((option) => option.value),
           enumItemLabels: contextOptions.map((option) => option.label),
           enumDescriptions: contextOptions.map((option) => option.description),
@@ -256,12 +256,22 @@ function reasoningValue(value: unknown): ReasoningEffort | undefined {
 }
 
 function effortLabel(value: ReasoningEffort): string {
-  if (value === "off" || value === "none") return "Off";
-  if (value === "xhigh") return "Extra High";
-  return value.charAt(0).toUpperCase() + value.slice(1);
+  const labels: Record<ReasoningEffort, string> = {
+    off: "オフ",
+    none: "オフ",
+    on: "オン",
+    auto: "自動",
+    minimal: "最小",
+    low: "低",
+    medium: "中",
+    high: "高",
+    xhigh: "超高",
+    max: "最大",
+  };
+  return labels[value];
 }
 
 function formatBudget(value: "auto" | number): string {
-  if (value === "auto") return "Auto";
+  if (value === "auto") return "自動";
   return value >= 1024 ? `${String(Math.round(value / 1024))}K` : String(value);
 }

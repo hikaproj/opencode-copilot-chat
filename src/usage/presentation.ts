@@ -8,19 +8,19 @@ export interface UsageDisplayRow {
 }
 
 export function formatUsageStatus(snapshot: OpenCodeUsageSnapshot): string {
-  if (snapshot.tracked?.totalTokens) return `$(pulse) OpenCode ${compactCount(snapshot.tracked.totalTokens)} tokens`;
-  if (snapshot.totalTokens) return `$(symbol-numeric) OpenCode ${compactCount(snapshot.totalTokens)} tokens`;
+  if (snapshot.tracked?.totalTokens) return `$(pulse) OpenCode ${compactCount(snapshot.tracked.totalTokens)} トークン`;
+  if (snapshot.totalTokens) return `$(symbol-numeric) OpenCode ${compactCount(snapshot.totalTokens)} トークン`;
   return "$(cloud) OpenCode";
 }
 
 export function formatUsageTooltip(snapshot: OpenCodeUsageSnapshot): string {
-  const lines = ["OpenCode usage"];
-  if (snapshot.tracked) lines.push(`Tracked locally: ${snapshot.tracked.totalTokens.toLocaleString()} tokens across ${snapshot.tracked.requests.toLocaleString()} requests`);
-  if (snapshot.model) lines.push(`Last model: ${snapshot.model}`);
-  if (snapshot.inputTokens !== undefined || snapshot.outputTokens !== undefined) lines.push(`Last request: ${(snapshot.inputTokens ?? 0).toLocaleString()} input · ${(snapshot.outputTokens ?? 0).toLocaleString()} output`);
-  if (snapshot.updatedAt) lines.push(`Updated: ${new Date(snapshot.updatedAt).toLocaleString()}`);
-  else lines.push("No inference usage has been reported yet");
-  lines.push("Click for details");
+  const lines = ["OpenCode 使用量"];
+  if (snapshot.tracked) lines.push(`ローカル集計: ${snapshot.tracked.totalTokens.toLocaleString()} トークン（${snapshot.tracked.requests.toLocaleString()} リクエスト）`);
+  if (snapshot.model) lines.push(`最終モデル: ${snapshot.model}`);
+  if (snapshot.inputTokens !== undefined || snapshot.outputTokens !== undefined) lines.push(`最終リクエスト: 入力 ${(snapshot.inputTokens ?? 0).toLocaleString()} · 出力 ${(snapshot.outputTokens ?? 0).toLocaleString()}`);
+  if (snapshot.updatedAt) lines.push(`更新日時: ${new Date(snapshot.updatedAt).toLocaleString("ja-JP")}`);
+  else lines.push("まだ推論の使用量は記録されていません");
+  lines.push("クリックして詳細を表示");
   return lines.join("\n");
 }
 
@@ -28,17 +28,17 @@ export function formatUsageRows(snapshot: OpenCodeUsageSnapshot): UsageDisplayRo
   const rows: UsageDisplayRow[] = [];
   if (snapshot.tracked) rows.push({
     kind: "tracked",
-    label: "Tracked by this extension",
-    description: `${snapshot.tracked.totalTokens.toLocaleString()} tokens across ${snapshot.tracked.requests.toLocaleString()} requests`,
-    detail: `${snapshot.tracked.inputTokens.toLocaleString()} input · ${snapshot.tracked.outputTokens.toLocaleString()} output`,
+    label: "この拡張機能でのローカル集計",
+    description: `${snapshot.tracked.totalTokens.toLocaleString()} トークン（${snapshot.tracked.requests.toLocaleString()} リクエスト）`,
+    detail: `入力 ${snapshot.tracked.inputTokens.toLocaleString()} · 出力 ${snapshot.tracked.outputTokens.toLocaleString()}`,
   });
   if (snapshot.model) rows.push({
     kind: "request",
-    label: "Last inference",
-    description: `${(snapshot.totalTokens ?? 0).toLocaleString()} tokens`,
-    detail: `${snapshot.model} · ${(snapshot.inputTokens ?? 0).toLocaleString()} input · ${(snapshot.outputTokens ?? 0).toLocaleString()} output`,
+    label: "最後の推論",
+    description: `${(snapshot.totalTokens ?? 0).toLocaleString()} トークン`,
+    detail: `${snapshot.model} · 入力 ${(snapshot.inputTokens ?? 0).toLocaleString()} · 出力 ${(snapshot.outputTokens ?? 0).toLocaleString()}`,
   });
-  if (!rows.length) rows.push({ kind: "empty", label: "No usage observed yet", description: "Send an OpenCode request to begin local tracking" });
+  if (!rows.length) rows.push({ kind: "empty", label: "まだ使用量がありません", description: "OpenCode へリクエストを送信するとローカル集計が始まります" });
   return rows;
 }
 

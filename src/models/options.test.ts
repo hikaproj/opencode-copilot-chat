@@ -23,10 +23,10 @@ const model: OpenCodeModel = {
 test("exposes a native Thinking Effort navigation control from live model metadata", () => {
   const schema = modelConfigurationSchema(model);
   assert.deepEqual(schema?.properties?.reasoningEffort.enum, ["off", "low", "medium", "high", "xhigh", "max"]);
-  assert.equal(schema?.properties?.reasoningEffort.title, "Thinking Effort");
+  assert.equal(schema?.properties?.reasoningEffort.title, "思考量");
   assert.equal(schema?.properties?.reasoningEffort.group, "navigation");
   assert.equal(schema?.properties?.reasoningEffort.default, "high");
-  assert.deepEqual(schema?.properties?.reasoningEffort.enumItemLabels, ["Off", "Low", "Medium", "High", "Extra High", "Max"]);
+  assert.deepEqual(schema?.properties?.reasoningEffort.enumItemLabels, ["オフ", "低", "中", "高", "超高", "最大"]);
   assert.equal(modelConfigurationSchema({ ...model, rawModelId: "plain-model", family: "plain", reasoningOptions: undefined, reasoning: false, contextLength: 32_000 }), undefined);
 });
 
@@ -71,14 +71,14 @@ test("supports Qwen mode and token-budget controls on both transports", () => {
   };
   const schema = modelConfigurationSchema(qwen);
   assert.deepEqual(schema?.properties?.reasoningEffort.enum, ["off", "auto", "on"]);
-  assert.equal(schema?.properties?.reasoningEffort.title, "Thinking");
+  assert.equal(schema?.properties?.reasoningEffort.title, "思考");
   assert.equal(schema?.properties?.reasoningEffort.default, "auto");
   assert.equal(schema?.properties?.thinkingBudget.group, undefined);
   assert.equal(schema?.properties?.contextSize.group, "tokens");
   assert.equal(modelConfigurationSchema({ ...qwen, contextLength: 32_768 })?.properties?.thinkingBudget.group, "tokens");
   assert.equal(schema?.properties?.thinkingBudget.default, "auto");
   assert.deepEqual(schema?.properties?.thinkingBudget.enum, ["auto", "4096", "16384", "32768", "81920"]);
-  assert.deepEqual(schema?.properties?.thinkingBudget.enumItemLabels, ["Auto", "4K", "16K", "32K", "80K"]);
+  assert.deepEqual(schema?.properties?.thinkingBudget.enumItemLabels, ["自動", "4K", "16K", "32K", "80K"]);
   assert.deepEqual(resolveThinkingSelection(qwen, { reasoningEffort: "on" }, "off", "auto"), { effort: "on" });
   assert.deepEqual(resolveThinkingSelection(qwen, { reasoningEffort: "on" }, "off", "16384"), { effort: "on", budget: 16_384 });
   assert.deepEqual(resolveThinkingSelection(qwen, { reasoningEffort: "on", thinkingBudget: "16384" }, "off"), { effort: "on", budget: 16_384 });
@@ -101,9 +101,9 @@ test("maps toggle families to their gateway-specific payloads", () => {
   assert.deepEqual(thinkingPayload({ ...model, endpoint: "chat-completions", rawModelId: "mimo-v2.5", family: "mimo" }, { effort: "high" }), { reasoning_effort: "high", budget_tokens: 32_768 });
   assert.deepEqual(thinkingPayload({ ...model, endpoint: "messages", rawModelId: "moonshot/kimi-k2.7-code", family: "kimi" }, { effort: "off" }), { thinking: { type: "enabled", keep: "all" } });
   const kimiSchema = modelConfigurationSchema({ ...model, rawModelId: "moonshot/kimi-k2.7-code", family: "kimi", reasoningOptions: undefined });
-  assert.deepEqual(kimiSchema?.properties?.reasoningEffort.enumItemLabels, ["Always On (K2.7)"]);
+  assert.deepEqual(kimiSchema?.properties?.reasoningEffort.enumItemLabels, ["常にオン (K2.7)"]);
   const descriptions = kimiSchema?.properties?.reasoningEffort.enumDescriptions as string[] | undefined;
-  assert.match(String(descriptions?.[0]), /requires thinking enabled/);
+  assert.match(String(descriptions?.[0]), /思考の有効化が必須/);
   assert.equal(modelConfigurationSchema({ ...model, rawModelId: "kimi-k2.6", family: "kimi", reasoningOptions: undefined })?.properties?.reasoningEffort.default, "on");
 });
 

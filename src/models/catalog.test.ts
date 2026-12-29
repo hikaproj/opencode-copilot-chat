@@ -195,38 +195,94 @@ test("restores a recent authenticated catalog cache when refresh fails", async (
   assert.deepEqual((await catalog.refreshSafely("console", { mode: "console", token: "token", origin: "key" }, false)).map((item) => item.id), ["cached"]);
 });
 
-test("resolves Console models from the organization configuration", async () => {
+test("loads Console API-key models from /console/api/v1/models including custom providers", async () => {
+  let discoveryUrl: string | undefined;
+  let authorization: string | null | undefined;
+  const catalog = new ModelCatalog(async (input, init) => {
+    const url = String(input);
+    if (url.endsWith("/models")) {
+      discoveryUrl = url;
+      authorization = new Headers(init?.headers).get("authorization");
+      return Response.json({
+        opencode: {
+          id: "opencode",
+          name: "OpenCode",
+          models: {
+            free: { id: "free", name: "Free", cost: { input: 0, output: 0 } },
+            paid: { id: "paid", name: "Paid", cost: { input: 2, output: 4 } },
+          },
+        },
+        "console-openai": {
+          id: "console-openai",
+          name: "OpenAI Connection",
+          api: "https://console-proxy.example.test/openai/v1",
+          models: {
+            "gpt-5": { id: "gpt-5", name: "GPT-5", limit: { context: 200_000, output: 16_384 }, tool_call: true },
+          },
+        },
+      });
+    }
+    return Response.json({ opencode: { models: {} } });
+  });
+  const models = await catalog.refresh("console", { mode: "console", token: "oc_sk_test", origin: "key" }, true);
+  assert.equal(discoveryUrl, "https://opencode.ai/console/api/v1/models");
+  assert.equal(authorization, "Bearer oc_sk_test");
+  assert.deepEqual(models.map((model) => model.id), ["free", "gpt-5"]);
+  const custom = models.find((model) => model.id === "gpt-5");
+  assert.equal(custom?.providerId, "console-openai");
+  assert.equal(custom?.baseUrl, "https://console-proxy.example.test/openai/v1");
+});
+
+test("resolves Console models from /console/api/v1/models for device-code sessions", async () => {
+  let requestedUrl: string | undefined;
   let requestedHeaders: Headers | undefined;
-  const catalog = new ModelCatalog(async (_input, init) => {
+  const catalog = new ModelCatalog(async (input, init) => {
+    requestedUrl = String(input);
     requestedHeaders = new Headers(init?.headers);
-    return new Response(JSON.stringify({ config: { provider: {
-    opencode: { api: "https://example.test/v1", models: { allowed: { id: "allowed", name: "Allowed", limit: { context: 1000, output: 100 }, tool_call: true }, disabled: { id: "disabled", name: "Disabled", disabled: true, limit: { context: 1000, output: 100 } } } },
-  } } }));
+    return new Response(JSON.stringify({
+      opencode: { api: "https://example.test/v1", models: { allowed: { id: "allowed", name: "Allowed", limit: { context: 1000, output: 100 }, tool_call: true }, disabled: { id: "disabled", name: "Disabled", disabled: true, limit: { context: 1000, output: 100 } } } },
+    }));
   });
   const models = await catalog.refresh("console", { mode: "console", token: "token", origin: "session", server: "https://example.test", orgId: "org" }, false);
+  assert.equal(requestedUrl, "https://example.test/api/v1/models");
   assert.deepEqual(models.map((model) => model.id), ["allowed"]);
   assert.equal(models[0].providerId, "opencode");
   assert.equal(requestedHeaders?.get("x-org-id"), "org");
 });
 
-test("excludes other Console-managed providers such as opencode-go from the Console group", async () => {
-  const catalog = new ModelCatalog(async () => new Response(JSON.stringify({ config: { provider: {
-    opencode: { models: { "glm-5.3": { id: "glm-5.3", name: "GLM-5.3", limit: { context: 1000, output: 100 } } } },
+test("includes all Console-managed providers and disambiguates duplicate model IDs", async () => {
+  const catalog = new ModelCatalog(async () => new Response(JSON.stringify({
+    opencode: { models: { "glm-5.3": { id: "glm-5.3", name: "GLM-5.3", limit: { context: 1000, output: 100 } }, "gpt-5": { id: "gpt-5", name: "GPT-5", limit: { context: 1000, output: 100 } } } },
     "opencode-go": { models: { "kimi-k3": { id: "kimi-k3", name: "Kimi K3", limit: { context: 1000, output: 100 } } } },
-    openai: { models: { "gpt-5": { id: "gpt-5", name: "GPT-5", limit: { context: 1000, output: 100 } } } },
-  } } })));
+    "console-openai": { api: "https://openai-proxy.example.test/v1", models: { "gpt-5": { id: "gpt-5", name: "GPT-5", limit: { context: 1000, output: 100 } } } },
+  })));
   const models = await catalog.refresh("console", { mode: "console", token: "token", origin: "session", server: "https://example.test", orgId: "org" }, false);
-  assert.deepEqual(models.map((model) => model.id), ["glm-5.3"]);
-  assert.equal(models[0].providerId, "opencode");
+  assert.deepEqual(models.map((model) => model.id), ["glm-5.3", "opencode/gpt-5", "kimi-k3", "console-openai/gpt-5"]);
+  assert.equal(models.find((model) => model.id === "console-openai/gpt-5")?.rawModelId, "gpt-5");
+  assert.equal(models.find((model) => model.id === "console-openai/gpt-5")?.baseUrl, "https://openai-proxy.example.test/v1");
 });
 
-test("returns no Console models when the organization config omits the opencode provider", async () => {
-  const catalog = new ModelCatalog(async () => new Response(JSON.stringify({ config: { provider: {
-    "opencode-go": { models: { "kimi-k3": { id: "kimi-k3", limit: { context: 1000, output: 100 } } } },
-  } } })));
+test("falls back to legacy /api/config when /api/v1/models returns 404", async () => {
+  const requestedUrls: string[] = [];
+  const catalog = new ModelCatalog(async (input) => {
+    const url = String(input);
+    requestedUrls.push(url);
+    if (url.endsWith("/api/v1/models")) return new Response("not found", { status: 404 });
+    return new Response(JSON.stringify({ config: { provider: {
+      "opencode-go": { models: { "kimi-k3": { id: "kimi-k3", limit: { context: 1000, output: 100 } } } },
+    } } }));
+  });
+  const models = await catalog.refresh("console", { mode: "console", token: "token", origin: "session", server: "https://example.test", orgId: "org" }, false);
+  assert.ok(requestedUrls.includes("https://example.test/api/v1/models"));
+  assert.ok(requestedUrls.includes("https://example.test/api/config"));
+  assert.deepEqual(models.map((model) => model.id), ["kimi-k3"]);
+});
+
+test("rejects empty Console model payloads with no usable providers", async () => {
+  const catalog = new ModelCatalog(async () => new Response(JSON.stringify({})));
   await assert.rejects(
     () => catalog.refresh("console", { mode: "console", token: "token", origin: "session", server: "https://example.test", orgId: "org" }, false),
-    /no usable models/,
+    /利用可能なモデルが返されませんでした/,
   );
   assert.deepEqual(catalog.list("console"), []);
 });

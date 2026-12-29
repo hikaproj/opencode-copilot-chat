@@ -194,13 +194,23 @@ function serializeMirror(key, canonical) {
 const main = async () => {
   const apiKey = envKey("OPENCODE_API_KEY");
   const [zen, go, modelsDev] = await Promise.all([
-    fetchJson("https://opencode.ai/zen/v1/models"),
-    fetchJson("https://opencode.ai/zen/go/v1/models"),
+    fetchJson("https://opencode.ai/inference/v1/models"),
+    fetchJson("https://opencode.ai/inference/go/v1/models"),
     fetchJson(MODELS_DEV_URL, { headers: { accept: "application/json" } }),
   ]);
-  const liveIds = (payload) => new Set((payload.data ?? payload)
-    .map((model) => model?.id)
-    .filter((id) => typeof id === "string" && !isInternalTestModel(id)));
+  const liveIds = (payload) => {
+    const items = Array.isArray(payload?.data) ? payload.data : Array.isArray(payload) ? payload : [];
+    return new Set(items
+      .map((model) => model?.id)
+      .filter((id) => typeof id === "string" && !isInternalTestModel(id)));
+  };
+  const consoleProviderIds = (payload, provider) => {
+    const source = payload?.config?.provider?.[provider]?.models ?? payload?.[provider]?.models;
+    if (source && typeof source === "object" && !Array.isArray(source)) {
+      return new Set(Object.keys(source).filter((id) => !isInternalTestModel(id)));
+    }
+    return liveIds(payload);
+  };
   const live = new Map([
     ["opencode", liveIds(zen)],
     ["opencode-go", liveIds(go)],
@@ -211,12 +221,15 @@ const main = async () => {
     // considered. A failed authenticated probe is non-fatal: anonymous
     // discovery remains the baseline.
     try {
-      const [zenAuth, goAuth] = await Promise.all([
-        fetchJson("https://opencode.ai/zen/v1/models", { headers: { Authorization: `Bearer ${apiKey}` } }),
-        fetchJson("https://opencode.ai/zen/go/v1/models", { headers: { Authorization: `Bearer ${apiKey}` } }),
+      const [consoleAuth, goAuth] = await Promise.all([
+        fetchJson("https://opencode.ai/console/api/v1/models", { headers: { Authorization: `Bearer ${apiKey}` } }),
+        fetchJson("https://opencode.ai/inference/go/v1/models", { headers: { Authorization: `Bearer ${apiKey}` } }),
       ]);
-      for (const [provider, payload] of [["opencode", zenAuth], ["opencode-go", goAuth]]) {
-        const union = new Set([...live.get(provider), ...liveIds(payload)]);
+      for (const [provider, ids] of [
+        ["opencode", consoleProviderIds(consoleAuth, "opencode")],
+        ["opencode-go", liveIds(goAuth)],
+      ]) {
+        const union = new Set([...live.get(provider), ...ids]);
         live.set(provider, union);
       }
     } catch (error) {

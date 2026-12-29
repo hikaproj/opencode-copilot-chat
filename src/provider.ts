@@ -95,7 +95,7 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
     // entries resolve their own credentials through VS Code configuration.
     const credential = await this.auth.getCredential(mode, false, this.activeProfile);
     if (!credential) {
-      throw new Error(`Sign in to an OpenCode Console account${mode === "go" ? " to use the Go gateway" : ` for profile “${this.activeProfile}”`} first`);
+      throw new Error(`先に OpenCode Console アカウント${mode === "go" ? "（Go ゲートウェイ用）" : `（プロファイル「${this.activeProfile}」）`}にサインインしてください`);
     }
     this.credentials.set(this.activeCredentialId, credential);
     const models = await this.catalogFor(this.activeCredentialId).refresh(mode, credential, this.freeOnly());
@@ -152,11 +152,11 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
     let credential = information.origin === "key"
       ? this.keyEntries.get(information.credentialRef)
       : await this.auth.getCredential(mode, false, information.profile ?? DEFAULT_CONSOLE_PROFILE);
-    if (!credential) throw new Error(`The credential for this OpenCode provider entry is unavailable. Update it in Manage Language Models.`);
+    if (!credential) throw new Error("この OpenCode プロバイダーエントリの認証情報が利用できません。「言語モデルの管理」で更新してください。");
     if (information.origin !== "key") this.credentials.set(information.credentialRef, credential);
     const catalog = this.catalogFor(information.credentialRef);
     const model = catalog.get(mode, information.catalogId) ?? catalog.list(mode).find((item) => item.rawModelId === information.rawModelId);
-    if (!model) throw new Error(`OpenCode model is no longer available: ${information.rawModelId}`);
+    if (!model) throw new Error(`OpenCode モデルは現在利用できません: ${information.rawModelId}`);
     const contextCap = resolveContextCap(resolveContextSize(requestModelConfiguration(options)), advertisedModelLimits(model).maxInputTokens);
     const converted = model.endpoint === "responses"
       ? []
@@ -208,12 +208,12 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
           if (response.status === 401 && information.origin !== "key" && !authRefreshed) {
             authRefreshed = true;
             credential = await this.auth.getCredential(mode, true, information.profile ?? DEFAULT_CONSOLE_PROFILE);
-            if (!credential) throw new Error("OpenCode credentials expired; sign in again");
+            if (!credential) throw new Error("OpenCode の認証情報の有効期限が切れました。再度サインインしてください");
             this.credentials.set(information.credentialRef, credential);
             continue;
           }
           if (!response.ok) {
-            const error = await responseError(`OpenCode request failed for ${model.rawModelId}`, response);
+            const error = await responseError(`OpenCode のリクエストに失敗しました (${model.rawModelId})`, response);
             if (response.status === 400 && parameterRetries < 3) {
               const patch = analyzeHttp400ForRetry(error.message, requestBody);
               if (patch) {
@@ -231,7 +231,7 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
             }
             throw error;
           }
-          if (!response.body) throw new Error("OpenCode returned an empty response stream");
+          if (!response.body) throw new Error("OpenCode から空の応答ストリームが返されました");
           const parser = new OpenCodeStreamParser(model.endpoint);
           const reporter = new StreamResponseReporter(progress, model.rawModelId, vscode, requestId, (name) => originalToolName(name, options.tools));
           const report = (event: ReturnType<typeof parser.finish>[number]): void => {
@@ -249,14 +249,14 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
           } finally {
             if (!token.isCancellationRequested) reporter.finish();
           }
-          if (!sawOutput) throw new Error(`OpenCode returned no content for ${model.rawModelId}`);
+          if (!sawOutput) throw new Error(`OpenCode から応答内容が返されませんでした (${model.rawModelId})`);
           if (!parser.completed) this.output.appendLine(`[response] model=${model.rawModelId} delivered content without a terminal stream event`);
           if (config.get<boolean>("debugLogging", false)) this.output.appendLine(`[response] mode=${mode} model=${model.rawModelId} completed=true`);
           return;
         }
       }
     } catch (error) {
-      const timeout = deadline.timeoutError(`OpenCode request for ${model.rawModelId}`);
+      const timeout = deadline.timeoutError(`OpenCode のリクエスト (${model.rawModelId})`);
       if (timeout) throw timeout;
       if (token.isCancellationRequested) return;
       throw withContextOverflowHint(error);
@@ -374,7 +374,7 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
   async testConnection(): Promise<{ model: string; text: string }> {
     const models = await this.refreshModels();
     const model = models[0];
-    if (!model) throw new Error(`OpenCode ${this.mode} registered no usable models`);
+    if (!model) throw new Error(`OpenCode ${this.mode} に利用可能なモデルが登録されていません`);
     const credential = this.credentials.get(this.activeCredentialId);
     const information = this.toInformation(
       model,
@@ -396,7 +396,7 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
     } finally {
       cancellation.dispose();
     }
-    if (!text.trim()) throw new Error(`${model.name} returned no text`);
+    if (!text.trim()) throw new Error(`${model.name} からテキストが返されませんでした`);
     return { model: model.name, text: text.trim() };
   }
 }

@@ -7,7 +7,7 @@ export const DEFAULT_CONSOLE_PROFILE = "default";
 export function normalizeConsoleProfile(value: string): string {
   const profile = value.trim().toLowerCase();
   if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(profile)) {
-    throw new Error("Profile IDs must start with a letter or number and use only letters, numbers, dots, underscores, or hyphens");
+    throw new Error("プロファイル ID は英数字で始まり、英数字・ドット・アンダースコア・ハイフンのみ使用できます");
   }
   return profile;
 }
@@ -132,13 +132,13 @@ export class OpenCodeAuth {
       // exchange. Servers that ignore the flag behave as before.
       body: JSON.stringify({ client_id: OPENCODE_CLIENT_ID, supports_org_scope: true }),
     });
-    if (!response.ok) throw new Error(`OpenCode Console device authorization failed (${response.status})`);
+    if (!response.ok) throw new Error(`OpenCode Console のデバイス認証に失敗しました (${response.status})`);
     const value = await response.json() as Record<string, unknown>;
     const deviceCode = string(value.device_code);
     const userCode = string(value.user_code);
     const verification = string(value.verification_uri_complete);
     const expiresIn = positiveNumber(value.expires_in, 600);
-    if (!deviceCode || !userCode || !verification) throw new Error("OpenCode Console returned an incomplete device-code response");
+    if (!deviceCode || !userCode || !verification) throw new Error("OpenCode Console から不完全なデバイスコード応答が返されました");
     return {
       deviceCode,
       userCode,
@@ -176,11 +176,11 @@ export class OpenCodeAuth {
         intervalMs += 5000;
         continue;
       }
-      if (error === "expired_token") throw new Error("OpenCode Console device code expired; start sign-in again");
-      if (error === "access_denied") throw new Error("OpenCode Console sign-in was denied");
+      if (error === "expired_token") throw new Error("OpenCode Console のデバイスコードの有効期限が切れました。サインインをやり直してください");
+      if (error === "access_denied") throw new Error("OpenCode Console のサインインが拒否されました");
       const accessToken = string(value.access_token);
       const refreshToken = string(value.refresh_token);
-      if (!response.ok || !accessToken || !refreshToken) throw new Error(`OpenCode Console token exchange failed (${response.status})`);
+      if (!response.ok || !accessToken || !refreshToken) throw new Error(`OpenCode Console のトークン交換に失敗しました (${response.status})`);
       const [user, orgs] = await Promise.all([
         this.getJson(device.server, "/api/user", accessToken) as Promise<{ id?: unknown; email?: unknown }>,
         this.getJson(device.server, "/api/orgs", accessToken) as Promise<unknown[]>,
@@ -188,13 +188,13 @@ export class OpenCodeAuth {
       const normalizedOrgs = normalizeOrganizations(orgs);
       const accountId = string(user.id);
       const email = string(user.email);
-      if (!accountId || !email) throw new Error("OpenCode Console returned incomplete account information");
+      if (!accountId || !email) throw new Error("OpenCode Console から不完全なアカウント情報が返されました");
       // A server-scoped grant (org_id at token exchange) pins the session to
       // the organization chosen during browser authorization. Un-scoped
       // single-org accounts self-select; multi-org accounts pick explicitly.
       const grantedOrgId = string(value.org_id);
       const scopedOrg = grantedOrgId ? normalizedOrgs.find((item) => item.id === grantedOrgId) : undefined;
-      if (grantedOrgId && !scopedOrg) throw new Error("OpenCode Console granted a session for an unavailable organization");
+      if (grantedOrgId && !scopedOrg) throw new Error("OpenCode Console から利用できない組織向けのセッションが発行されました");
       const selected = scopedOrg ?? (normalizedOrgs.length === 1 ? normalizedOrgs[0] : undefined);
       const session: ConsoleSession = {
         mode: "console",
@@ -212,7 +212,7 @@ export class OpenCodeAuth {
       this.notifyChange();
       return session;
     }
-    throw new Error("OpenCode Console device code expired; start sign-in again");
+    throw new Error("OpenCode Console のデバイスコードの有効期限が切れました。サインインをやり直してください");
   }
 
   async selectOrganization(org: ConsoleOrg, profile = DEFAULT_CONSOLE_PROFILE): Promise<void> {
@@ -220,16 +220,16 @@ export class OpenCodeAuth {
     const generation = this.profileGeneration(normalized);
     await this.mutateSession(normalized, async () => {
       if (this.profileGeneration(normalized) !== generation) {
-        throw new Error(`OpenCode Console operation for profile “${normalized}” was superseded`);
+        throw new Error(`OpenCode Console プロファイル「${normalized}」の操作は上書きされました`);
       }
       const session = await this.getConsoleSession(normalized);
-      if (!session) throw new Error("Sign in to OpenCode Console first");
-      if (session.scopedOrgId) throw new Error("This Console session is scoped to the organization chosen at sign-in; sign in again to switch");
+      if (!session) throw new Error("先に OpenCode Console にサインインしてください");
+      if (session.scopedOrgId) throw new Error("この Console セッションはサインイン時に選択した組織に固定されています。切り替えるにはサインインし直してください");
       const match = session.orgs.find((item) => item.id === org.id);
-      if (!match) throw new Error("That organization is not available to this Console account");
+      if (!match) throw new Error("指定された組織はこの Console アカウントでは利用できません");
       await this.storeConsoleSession({ ...session, orgId: match.id, orgName: match.name }, normalized);
       if (this.profileGeneration(normalized) !== generation) {
-        throw new Error(`OpenCode Console operation for profile “${normalized}” was superseded`);
+        throw new Error(`OpenCode Console プロファイル「${normalized}」の操作は上書きされました`);
       }
     });
     this.notifyChange();
@@ -296,14 +296,14 @@ export class OpenCodeAuth {
           headers: { Accept: "application/json", "Content-Type": "application/json" },
           body: JSON.stringify({ grant_type: "refresh_token", refresh_token: session.refreshToken, client_id: OPENCODE_CLIENT_ID }),
         });
-        if (!response.ok) throw new Error(`OpenCode Console token refresh failed (${response.status})`);
+        if (!response.ok) throw new Error(`OpenCode Console のトークン更新に失敗しました (${response.status})`);
         const value = await response.json() as Record<string, unknown>;
         const accessToken = string(value.access_token);
         const refreshToken = string(value.refresh_token) ?? session.refreshToken;
-        if (!accessToken) throw new Error("OpenCode Console token refresh returned no access token");
+        if (!accessToken) throw new Error("OpenCode Console のトークン更新でアクセストークンが返されませんでした");
         const refreshedOrgId = string(value.org_id);
         if (session.scopedOrgId && refreshedOrgId && refreshedOrgId !== session.scopedOrgId) {
-          throw new Error("OpenCode Console refresh changed the session's organization scope; sign in again");
+          throw new Error("OpenCode Console のトークン更新でセッションの組織スコープが変更されました。サインインし直してください");
         }
         const refreshedOrg = refreshedOrgId ? session.orgs.find((item) => item.id === refreshedOrgId) : undefined;
         const expiresAt = this.now() + positiveNumber(value.expires_in, 3600) * 1000;
@@ -323,7 +323,7 @@ export class OpenCodeAuth {
               if (persisted && (next.orgId !== current.orgId || next.orgName !== current.orgName)) this.notifyChange();
             }
           });
-          if (!persisted) throw new Error(`OpenCode Console profile “${profile}” changed while its session was refreshing`);
+          if (!persisted) throw new Error(`セッション更新中に OpenCode Console プロファイル「${profile}」が変更されました`);
         }
         return next;
       })().finally(() => {
@@ -337,11 +337,11 @@ export class OpenCodeAuth {
     const normalized = normalizeConsoleProfile(profile);
     await this.mutateSession(normalized, async () => {
       if (this.profileGeneration(normalized) !== expectedGeneration) {
-        throw new Error(`OpenCode Console operation for profile “${normalized}” was superseded`);
+        throw new Error(`OpenCode Console プロファイル「${normalized}」の操作は上書きされました`);
       }
       await this.storeConsoleSession(session, normalized);
       if (this.profileGeneration(normalized) !== expectedGeneration) {
-        throw new Error(`OpenCode Console operation for profile “${normalized}” was superseded`);
+        throw new Error(`OpenCode Console プロファイル「${normalized}」の操作は上書きされました`);
       }
     });
   }
@@ -375,7 +375,7 @@ export class OpenCodeAuth {
 
   private async getJson(server: string, path: string, token: string): Promise<unknown> {
     const response = await this.fetcher(`${server}${path}`, { headers: { Accept: "application/json", Authorization: `Bearer ${token}` } });
-    if (!response.ok) throw new Error(`OpenCode Console ${path} failed (${response.status})`);
+    if (!response.ok) throw new Error(`OpenCode Console のリクエスト (${path}) に失敗しました (${response.status})`);
     return response.json();
   }
 }
@@ -417,7 +417,7 @@ function delay(milliseconds: number, signal?: AbortSignal): Promise<void> {
     const timer = setTimeout(resolve, milliseconds);
     signal?.addEventListener("abort", () => {
       clearTimeout(timer);
-      reject(signal.reason ?? new Error("OpenCode Console sign-in cancelled"));
+      reject(signal.reason ?? new Error("OpenCode Console のサインインをキャンセルしました"));
     }, { once: true });
   });
 }

@@ -4,7 +4,7 @@ import { normalizeConsoleProfile, OpenCodeAuth, type DeviceCode } from "./auth";
 
 test("normalizes safe Console profile IDs", () => {
   assert.equal(normalizeConsoleProfile(" Work.Profile "), "work.profile");
-  assert.throws(() => normalizeConsoleProfile("work profile"), /Profile IDs/);
+  assert.throws(() => normalizeConsoleProfile("work profile"), /プロファイル ID/);
 });
 
 class Secrets {
@@ -180,7 +180,7 @@ test("rejects a device grant for an unavailable organization", async () => {
     return Response.json([{ id: "org-1", name: "Alpha" }]);
   };
   const auth = new OpenCodeAuth(new Secrets() as never, fetcher, () => 1_000, async () => undefined);
-  await assert.rejects(auth.completeDeviceSignIn(device()), /unavailable organization/);
+  await assert.rejects(auth.completeDeviceSignIn(device()), /利用できない組織/);
 });
 
 test("blocks local organization switching for server-scoped sessions", async () => {
@@ -192,7 +192,7 @@ test("blocks local organization switching for server-scoped sessions", async () 
     orgId: "org-1", orgName: "Alpha", scopedOrgId: "org-1",
   }));
   const auth = new OpenCodeAuth(secrets as never);
-  await assert.rejects(auth.selectOrganization({ id: "org-2", name: "Beta" }), /scoped to the organization chosen at sign-in/);
+  await assert.rejects(auth.selectOrganization({ id: "org-2", name: "Beta" }), /サインイン時に選択した組織に固定されています/);
   // The stored selection is untouched.
   assert.equal((await auth.getConsoleSession())?.orgId, "org-1");
 });
@@ -223,7 +223,7 @@ test("rejects a refresh that changes the organization scope", async () => {
     orgId: "org-1", orgName: "Alpha", scopedOrgId: "org-1",
   }));
   const auth = new OpenCodeAuth(secrets as never, async () => Response.json({ access_token: "new", refresh_token: "rotated", expires_in: 3600, org_id: "org-2" }), () => 1_000);
-  await assert.rejects(auth.getCredential("console"), /changed the session's organization scope/);
+  await assert.rejects(auth.getCredential("console"), /セッションの組織スコープが変更されました/);
 });
 
 test("adopts an organization granted on token refresh", async () => {
@@ -355,7 +355,7 @@ test("does not persist a Console refresh that finishes after sign-out", async ()
   const refreshing = auth.getCredential("console", false, "work");
   await auth.signOut("work");
   release();
-  await assert.rejects(refreshing, /changed while its session was refreshing/);
+  await assert.rejects(refreshing, /セッション更新中に OpenCode Console プロファイル「work」が変更されました/);
   assert.equal(await auth.getConsoleSession("work"), undefined);
 });
 
@@ -377,7 +377,7 @@ test("does not persist a device sign-in that finishes after sign-out", async () 
   const signingIn = auth.completeDeviceSignIn(device, undefined, "work");
   await auth.signOut("work");
   release();
-  await assert.rejects(signingIn, /was superseded/);
+  await assert.rejects(signingIn, /上書きされました/);
   assert.equal(await auth.getConsoleSession("work"), undefined);
 });
 
@@ -391,7 +391,7 @@ test("does not persist an organization change that finishes after sign-out", asy
   const auth = new OpenCodeAuth(secrets as never);
   const selecting = auth.selectOrganization({ id: "org", name: "Organization" }, "work");
   await auth.signOut("work");
-  await assert.rejects(selecting, /was superseded/);
+  await assert.rejects(selecting, /上書きされました/);
   assert.equal(await auth.getConsoleSession("work"), undefined);
 });
 

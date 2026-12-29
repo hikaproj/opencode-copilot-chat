@@ -293,7 +293,7 @@ export class OpenCodeStreamParser {
       }
       if (final) {
         this.tools.delete(key);
-        throw new Error(`OpenCode stream ended with incomplete arguments for tool ${tool.name}`);
+        throw new Error(`ツール「${tool.name}」の引数が不完全なまま OpenCode ストリームが終了しました`);
       }
     }
     return events;
@@ -330,13 +330,13 @@ const CONTENT_FILTER_REASONS = new Set(["content_filter", "safety", "recitation"
 export function validateStreamCompletion(modelId: string, finishReason: string | undefined): void {
   const reason = finishReason?.toLowerCase();
   if (reason && OUTPUT_LIMIT_REASONS.has(reason)) {
-    throw new Error(`OpenCode model ${modelId} reached its output token limit before completing`);
+    throw new Error(`OpenCode モデル「${modelId}」が完了前に出力トークン上限に達しました`);
   }
   if (reason && CONTENT_FILTER_REASONS.has(reason)) {
-    throw new Error(`OpenCode stopped the response for ${modelId} because of its content filter`);
+    throw new Error(`コンテンツフィルターにより OpenCode モデル「${modelId}」の応答が停止されました`);
   }
   if (!reason) {
-    throw new Error(`OpenCode response stream ended before ${modelId} reported a completion reason`);
+    throw new Error(`${modelId} が完了理由を返す前に OpenCode の応答ストリームが終了しました`);
   }
 }
 

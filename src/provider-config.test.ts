@@ -31,13 +31,14 @@ test("declares native API-key and Console-profile provider entries", () => {
   for (const command of ["opencodeCopilot.refreshModels", "opencodeCopilot.testConnection"]) {
     assert.match(
       manifest.contributes.commands.find((item) => item.command === command)?.title ?? "",
-      /Active Console Profile/,
+      /アクティブな Console プロファイル/,
     );
   }
   assert.match(
     manifest.contributes.commands.find((item) => item.command === "opencodeCopilot.selectConsoleProfile")?.title ?? "",
-    /Usage and Management/,
+    /使用量と管理対象/,
   );
+  assert.ok(manifest.contributes.commands.find((item) => item.command === "opencodeCopilot.showHelp"));
 });
 
 test("qualifies model IDs and reports invalid saved Console profiles", () => {

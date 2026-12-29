@@ -8,6 +8,7 @@ import { OPENCODE_PROVIDER_DEFINITIONS } from "../provider/definitions";
 import { readJournal, reconcile, type StoredAccount } from "../provider-journal";
 import type { OpenCodeMode } from "../transport/protocol";
 import { formatUsageRows, type UsageDisplayRow } from "../usage/presentation";
+import { showHelp } from "./help";
 
 export type OpenCodeProviders = Readonly<Record<OpenCodeMode, OpenCodeProvider>>;
 
@@ -19,11 +20,12 @@ export function registerCommands(
   output: vscode.OutputChannel,
   usageProvider: () => OpenCodeProvider = () => providers[currentMode()],
   journal?: vscode.Memento,
+  extensionVersion?: string,
 ): vscode.Disposable[] {
   return [
-    vscode.commands.registerCommand("opencodeCopilot.manage", () => manage(auth, providers, output, undefined, journal)),
-    vscode.commands.registerCommand("opencodeCopilot.manageConsole", () => manage(auth, providers, output, "console", journal)),
-    vscode.commands.registerCommand("opencodeCopilot.manageGo", () => manage(auth, providers, output, "go", journal)),
+    vscode.commands.registerCommand("opencodeCopilot.manage", () => manage(auth, providers, output, undefined, journal, extensionVersion)),
+    vscode.commands.registerCommand("opencodeCopilot.manageConsole", () => manage(auth, providers, output, "console", journal, extensionVersion)),
+    vscode.commands.registerCommand("opencodeCopilot.manageGo", () => manage(auth, providers, output, "go", journal, extensionVersion)),
     vscode.commands.registerCommand("opencodeCopilot.addConsoleAccount", () => addConsoleAccount(auth, providers.console, output)),
     vscode.commands.registerCommand("opencodeCopilot.selectConsoleProfile", () => selectConsoleProfile(auth, providers.console)),
     vscode.commands.registerCommand("opencodeCopilot.setInlineSuggestionsModel", () => setInlineSuggestionsModel()),
@@ -31,43 +33,57 @@ export function registerCommands(
     vscode.commands.registerCommand("opencodeCopilot.testConnection", () => testConnection(providers[currentMode()], currentMode(), output)),
     vscode.commands.registerCommand("opencodeCopilot.showUsage", () => showUsage(usageProvider())),
     vscode.commands.registerCommand("opencodeCopilot.diagnostics", () => diagnostics(auth, providers, journal)),
+    vscode.commands.registerCommand("opencodeCopilot.showHelp", () => showHelp(extensionVersion)),
   ];
 }
 
-async function manage(auth: OpenCodeAuth, providers: OpenCodeProviders, output: vscode.OutputChannel, requestedMode?: OpenCodeMode, journal?: vscode.Memento): Promise<void> {
+async function manage(
+  auth: OpenCodeAuth,
+  providers: OpenCodeProviders,
+  output: vscode.OutputChannel,
+  requestedMode?: OpenCodeMode,
+  journal?: vscode.Memento,
+  extensionVersion?: string,
+): Promise<void> {
   const mode = requestedMode ?? currentMode();
   const provider = providers[mode];
   const profile = mode === "console" ? provider.getActiveProfile() : DEFAULT_CONSOLE_PROFILE;
   const signedIn = await auth.hasCredential(profile);
   const choices = signedIn
     ? [
-        { label: `$(pulse) Show ${label(mode)} usage`, action: "usage" },
-        { label: `$(check) Test ${label(mode)} inference`, action: "test" },
-        { label: `$(refresh) Refresh ${label(mode)} models`, action: "refresh" },
-        { label: "$(zap) Set inline suggestions model", action: "inlineModel" },
-        ...(mode === "console" ? [{ label: "$(organization) Switch Console organization", action: "org" }] : []),
-        ...(mode === "console" ? [{ label: "$(account) Select Console profile for usage and management", action: "profile" }, { label: "$(add) Add Console account", action: "addConsole" }] : []),
-        { label: "$(device-mobile) Sign in to another OpenCode Console account (device code)", action: "console-device" },
-        { label: "$(eye) Review entries and accounts", action: "sync" },
-        { label: "$(sign-out) Sign out", action: "signout" },
-        { label: "$(output) Show OpenCode logs", action: "logs" },
+        { label: `$(pulse) ${label(mode)} の使用量を表示`, action: "usage" },
+        { label: `$(check) ${label(mode)} の接続テストを実行`, action: "test" },
+        { label: `$(refresh) ${label(mode)} のモデル一覧を更新`, action: "refresh" },
+        { label: "$(zap) インライン補完モデルを設定", action: "inlineModel" },
+        ...(mode === "console" ? [{ label: "$(organization) Console の組織を切り替え", action: "org" }] : []),
+        ...(mode === "console" ? [{ label: "$(account) 使用量・管理対象の Console プロファイルを選択", action: "profile" }, { label: "$(add) Console アカウントを追加", action: "addConsole" }] : []),
+        { label: "$(device-mobile) 別の OpenCode Console アカウントでサインイン（デバイスコード）", action: "console-device" },
+        { label: "$(eye) エントリーとアカウントの整合性を確認", action: "sync" },
+        { label: "$(sign-out) サインアウト", action: "signout" },
+        { label: "$(output) OpenCode のログを表示", action: "logs" },
+        { label: "$(question) ヘルプを表示", action: "help" },
       ]
     : [
-        { label: "$(device-mobile) Sign in with an OpenCode Console account (device code)", action: "console-device" },
-        { label: "$(add) Add named Console account", action: "addConsole" },
-        { label: "$(account) Select Console profile for usage and management", action: "profile" },
-        ...(journal ? [{ label: "$(eye) Review entries and accounts", action: "sync" }] : []),
-        { label: "$(output) Show OpenCode logs", action: "logs" },
+        { label: "$(device-mobile) OpenCode Console アカウントでサインイン（デバイスコード）", action: "console-device" },
+        { label: "$(add) 名前付き Console アカウントを追加", action: "addConsole" },
+        { label: "$(account) 使用量・管理対象の Console プロファイルを選択", action: "profile" },
+        ...(journal ? [{ label: "$(eye) エントリーとアカウントの整合性を確認", action: "sync" }] : []),
+        { label: "$(output) OpenCode のログを表示", action: "logs" },
+        { label: "$(question) ヘルプを表示", action: "help" },
       ];
-  const picked = await vscode.window.showQuickPick(choices, { title: `OpenCode — ${signedIn ? `${label(mode)} connected` : "not connected"}${mode === "console" ? ` [${profile}]` : ""}` });
+  const picked = await vscode.window.showQuickPick(choices, {
+    title: `OpenCode — ${signedIn ? `${label(mode)} 接続済み` : "未接続"}${mode === "console" ? ` [${profile}]` : ""}`,
+  });
   if (!picked) return;
   if (picked.action === "logs") output.show(true);
+  else if (picked.action === "help") await showHelp(extensionVersion);
   else if (picked.action === "usage") await showUsage(provider, true);
   else if (picked.action === "test") await testConnection(provider, mode, output);
   else if (picked.action === "refresh") await refreshModels(provider);
   else if (picked.action === "inlineModel") await setInlineSuggestionsModel();
   else if (picked.action === "org") await switchOrganization(auth, provider, output, profile);
-  else if (picked.action === "profile") await selectConsoleProfile(auth, providers.console);  else if (picked.action === "addConsole") await addConsoleAccount(auth, providers.console, output);
+  else if (picked.action === "profile") await selectConsoleProfile(auth, providers.console);
+  else if (picked.action === "addConsole") await addConsoleAccount(auth, providers.console, output);
   else if (picked.action === "signout") await signOut(auth, provider, mode, profile, journal);
   else if (picked.action === "sync" && journal) await showReconciliation(auth, journal);
   else if (picked.action === "console-device") await signInWithConsole(auth, providers.console, output, profile);
@@ -88,31 +104,31 @@ async function signInWithConsole(
     const models = await provider.refreshModels();
     const selected = await auth.getConsoleSession(profile);
     await offerEntrySetup(
-      `OpenCode Console profile “${profile}” connected${selected?.orgName ? ` to ${selected.orgName}` : ""}. Found ${models.length} allowed models.`,
+      `OpenCode Console プロファイル「${profile}」を接続しました${selected?.orgName ? `（組織: ${selected.orgName}）` : ""}。利用可能なモデル: ${models.length} 件。`,
       profile,
     );
   } catch (error) {
     output.appendLine(`[console] ${messageOf(error)}`);
-    vscode.window.showErrorMessage(`OpenCode Console sign-in failed: ${messageOf(error)}`);
+    vscode.window.showErrorMessage(`OpenCode Console へのサインインに失敗しました: ${messageOf(error)}`);
   }
 }
 
 /** Completes sign-in by steering the user to add a model entry that uses the account. */
 async function offerEntrySetup(message: string, profile: string): Promise<void> {
-  const chosen = await vscode.window.showInformationMessage(message, "Add OpenCode entry", "Copy profile ID");
-  if (chosen === "Add OpenCode entry") await vscode.commands.executeCommand(OPEN_MODEL_PICKER_COMMAND);
-  else if (chosen === "Copy profile ID") await vscode.env.clipboard.writeText(profile);
+  const chosen = await vscode.window.showInformationMessage(message, "OpenCode エントリーを追加", "プロファイル ID をコピー");
+  if (chosen === "OpenCode エントリーを追加") await vscode.commands.executeCommand(OPEN_MODEL_PICKER_COMMAND);
+  else if (chosen === "プロファイル ID をコピー") await vscode.env.clipboard.writeText(profile);
 }
 
 /** Runs the Console device flow end to end and stores the session for one account. */
-async function runDeviceSignIn(auth: OpenCodeAuth, output: vscode.OutputChannel, profile: string): Promise<void> {
+async function runDeviceSignIn(auth: OpenCodeAuth, _output: vscode.OutputChannel, profile: string): Promise<void> {
   const device = await auth.requestDeviceCode();
   await vscode.env.clipboard.writeText(device.userCode);
   const opened = await vscode.env.openExternal(vscode.Uri.parse(device.verificationUrl));
-  if (!opened) throw new Error(`Open ${device.verificationUrl} and enter code ${device.userCode}`);
-  vscode.window.showInformationMessage(`OpenCode Console code ${device.userCode} copied to the clipboard.`);
+  if (!opened) throw new Error(`${device.verificationUrl} を開き、コード ${device.userCode} を入力してください`);
+  vscode.window.showInformationMessage(`OpenCode Console の確認コード ${device.userCode} をクリップボードにコピーしました。`);
   await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: "Waiting for OpenCode Console sign-in…", cancellable: true },
+    { location: vscode.ProgressLocation.Notification, title: "OpenCode Console のサインイン完了を待機中…", cancellable: true },
     async (_progress, cancellation) => {
       const controller = new AbortController();
       const listener = cancellation.onCancellationRequested(() => controller.abort());
@@ -121,13 +137,13 @@ async function runDeviceSignIn(auth: OpenCodeAuth, output: vscode.OutputChannel,
     },
   );
   const session = await auth.getConsoleSession(profile);
-  if (!session) throw new Error("OpenCode Console sign-in completed without a stored session");
+  if (!session) throw new Error("OpenCode Console のサインインは完了しましたが、セッションが保存されませんでした");
 }
 
 /** Chooses an organization for an existing account session, if any are available. */
 async function chooseOrganizationForSession(auth: OpenCodeAuth, profile: string): Promise<void> {
   const session = await auth.getConsoleSession(profile);
-  if (!session) throw new Error("OpenCode Console sign-in completed without a stored session");
+  if (!session) throw new Error("OpenCode Console のサインインは完了しましたが、セッションが保存されませんでした");
   // Server-scoped sessions keep the organization bound during browser
   // authorization, and single-org accounts self-select; only multi-org
   // accounts without a server scope need an explicit pick.
@@ -147,25 +163,25 @@ async function signInWithConsoleForMode(
   mode: "go",
 ): Promise<void> {
   try {
-    const account = await promptAccount(`Sign in to OpenCode ${label(mode)} with a Console account`, "default, personal or work");
+    const account = await promptAccount(`Console アカウントで OpenCode ${label(mode)} にサインイン`, "default, personal, work");
     if (!account) return;
     await runDeviceSignIn(auth, output, account);
     await chooseOrganizationForSession(auth, account);
     await setMode("go");
     const models = await provider.refreshModels();
     const selected = await auth.getConsoleSession(account);
-    await offerEntrySetup(`OpenCode ${label(mode)} connected with the Console account “${account}”${selected?.orgName ? ` (${selected.orgName})` : ""}. Found ${models.length} models.`, account);
+    await offerEntrySetup(`OpenCode ${label(mode)} を Console アカウント「${account}」で接続しました${selected?.orgName ? `（組織: ${selected.orgName}）` : ""}。モデル数: ${models.length} 件。`, account);
   } catch (error) {
     output.appendLine(`[console] ${messageOf(error)}`);
-    vscode.window.showErrorMessage(`OpenCode ${label(mode)} sign-in failed: ${messageOf(error)}`);
+    vscode.window.showErrorMessage(`OpenCode ${label(mode)} へのサインインに失敗しました: ${messageOf(error)}`);
   }
 }
 
 /** Prompts for an account profile ID shared by provider entries and stored credentials. */
-async function promptAccount(title: string, placeHolder = "default, personal or work"): Promise<string | undefined> {
+async function promptAccount(title: string, placeHolder = "default, personal, work"): Promise<string | undefined> {
   const value = await vscode.window.showInputBox({
     title,
-    prompt: "Account profile ID; provider entries reference it with their profile field.",
+    prompt: "アカウントのプロファイル ID を入力してください（言語モデル設定の profile 欄と紐付きます）。",
     placeHolder,
     ignoreFocusOut: true,
     validateInput: (input) => {
@@ -176,16 +192,16 @@ async function promptAccount(title: string, placeHolder = "default, personal or 
 }
 
 async function addConsoleAccount(auth: OpenCodeAuth, provider: OpenCodeProvider, output: vscode.OutputChannel): Promise<void> {
-  const account = await promptAccount("Add OpenCode Console account", "personal or work");
+  const account = await promptAccount("OpenCode Console アカウントを追加", "personal または work");
   if (!account) return;
   const profile = account;
   if (await auth.hasCredential(profile)) {
     const replace = await vscode.window.showWarningMessage(
-      `Replace the OpenCode Console session stored for profile “${profile}”?`,
+      `プロファイル「${profile}」に保存されている OpenCode Console セッションを置き換えますか？`,
       { modal: true },
-      "Replace",
+      "置き換える",
     );
-    if (replace !== "Replace") return;
+    if (replace !== "置き換える") return;
   }
   await signInWithConsole(auth, provider, output, profile);
 }
@@ -193,44 +209,44 @@ async function addConsoleAccount(auth: OpenCodeAuth, provider: OpenCodeProvider,
 async function selectConsoleProfile(auth: OpenCodeAuth, provider: OpenCodeProvider): Promise<void> {
   const profiles = await auth.listConsoleProfiles();
   if (!profiles.length) {
-    vscode.window.showInformationMessage("No OpenCode Console profiles are signed in yet.");
+    vscode.window.showInformationMessage("サインイン済みの OpenCode Console プロファイルはまだありません。");
     return;
   }
   const picked = await vscode.window.showQuickPick(
     await Promise.all(profiles.map(async (profile) => {
       const session = await auth.getConsoleSession(profile);
-      return { label: profile, description: session?.email ?? "Signed in", detail: session?.orgName, profile };
+      return { label: profile, description: session?.email ?? "サインイン済み", detail: session?.orgName, profile };
     })),
-    { title: "Select the OpenCode Console profile for usage and management" },
+    { title: "使用量と管理の対象にする OpenCode Console プロファイルを選択" },
   );
   if (!picked) return;
   provider.setActiveConsoleProfile(picked.profile);
   const choose = await vscode.window.showInformationMessage(
-    `OpenCode Console profile “${picked.profile}” is now active for usage and management. Chat requests keep using the account attached to the selected model entry.`,
-    "Choose Chat Model",
+    `使用量と管理の対象を OpenCode Console プロファイル「${picked.profile}」に切り替えました。チャット時の認証には各モデルエントリーに設定されたアカウントが使用されます。`,
+    "チャットモデルを選択",
   );
-  if (choose === "Choose Chat Model") await vscode.commands.executeCommand("workbench.action.chat.openModelPicker");
+  if (choose === "チャットモデルを選択") await vscode.commands.executeCommand(OPEN_MODEL_PICKER_COMMAND);
 }
 
 async function chooseOrganization(auth: OpenCodeAuth, orgs: readonly ConsoleOrg[], profile = DEFAULT_CONSOLE_PROFILE): Promise<void> {
   // Single-org accounts self-select; only show the picker when there is a
   // real choice to make.
   if (orgs.length <= 1) return;
-  const picked = await vscode.window.showQuickPick(orgs.map((org) => ({ label: org.name, description: org.id, org })), { title: "Choose the OpenCode Console organization" });
-  if (!picked) throw new Error("OpenCode Console organization selection was cancelled");
+  const picked = await vscode.window.showQuickPick(orgs.map((org) => ({ label: org.name, description: org.id, org })), { title: "OpenCode Console の組織を選択" });
+  if (!picked) throw new Error("OpenCode Console の組織選択がキャンセルされました");
   await auth.selectOrganization(picked.org, profile);
 }
 
 async function switchOrganization(auth: OpenCodeAuth, provider: OpenCodeProvider, output: vscode.OutputChannel, profile = DEFAULT_CONSOLE_PROFILE): Promise<void> {
   try {
     const session = await auth.getConsoleSession(profile);
-    if (!session) throw new Error("Sign in to OpenCode Console first");
+    if (!session) throw new Error("先に OpenCode Console にサインインしてください");
     await chooseOrganization(auth, session.orgs, profile);
     const models = await provider.refreshModels();
-    vscode.window.showInformationMessage(`OpenCode Console organization updated. Found ${models.length} allowed models.`);
+    vscode.window.showInformationMessage(`OpenCode Console の組織を更新しました。利用可能なモデル: ${models.length} 件。`);
   } catch (error) {
     output.appendLine(`[console] ${messageOf(error)}`);
-    vscode.window.showErrorMessage(`Unable to switch OpenCode Console organization: ${messageOf(error)}`);
+    vscode.window.showErrorMessage(`OpenCode Console の組織を切り替えられませんでした: ${messageOf(error)}`);
   }
 }
 
@@ -243,13 +259,13 @@ async function signOut(auth: OpenCodeAuth, provider: OpenCodeProvider, mode: Ope
   provider.clearUsage();
   provider.fireDidChange();
   const orphans = journal ? await entriesReferencingProfile(journal, profile) : [];
-  const message = `Signed out of OpenCode account “${profile}”.`;
+  const message = `OpenCode アカウント「${profile}」からサインアウトしました。`;
   if (orphans.length) {
     const chosen = await vscode.window.showInformationMessage(
-      `${message} ${orphans.length} model ${orphans.length === 1 ? "entry still references" : "entries still reference"} this account.`,
-      "Open Manage Language Models",
+      `${message} ${orphans.length} 件のモデルエントリーがこのアカウントを参照したままです。`,
+      "言語モデルの管理を開く",
     );
-    if (chosen === "Open Manage Language Models") await vscode.commands.executeCommand(OPEN_MODEL_PICKER_COMMAND);
+    if (chosen === "言語モデルの管理を開く") await vscode.commands.executeCommand(OPEN_MODEL_PICKER_COMMAND);
     return;
   }
   vscode.window.showInformationMessage(message);
@@ -258,16 +274,16 @@ async function signOut(auth: OpenCodeAuth, provider: OpenCodeProvider, mode: Ope
 /** Journal entries (model entries VS Code asked about) that reference one account profile. */
 async function entriesReferencingProfile(state: vscode.Memento, profile: string): Promise<string[]> {
   return Object.entries(readJournal(state))
-    .filter(([key, record]) => record.profile === profile)
+    .filter(([_key, record]) => record.profile === profile)
     .map(([key]) => key);
 }
 
 async function refreshModels(provider: OpenCodeProvider): Promise<void> {
   try {
     const models = await provider.refreshModels();
-    vscode.window.showInformationMessage(`Refreshed ${models.length} OpenCode models.`);
+    vscode.window.showInformationMessage(`OpenCode のモデル一覧を更新しました（${models.length} 件）。`);
   } catch (error) {
-    vscode.window.showErrorMessage(`OpenCode model refresh failed: ${messageOf(error)}`);
+    vscode.window.showErrorMessage(`OpenCode のモデル更新に失敗しました: ${messageOf(error)}`);
   }
 }
 
@@ -288,21 +304,21 @@ async function setInlineSuggestionsModel(): Promise<void> {
   const picked = await vscode.window.showQuickPick<InlineModelPickItem>([
     ...items,
     { label: "", kind: vscode.QuickPickItemKind.Separator },
-    { label: "$(pencil) Use a custom model id…", detail: "Enter any model id available on the selected gateway.", action: "custom" },
+    { label: "$(pencil) カスタムモデル ID を入力…", detail: "選択中のゲートウェイで利用可能な任意のモデル ID を指定できます。", action: "custom" },
   ], {
-    title: "OpenCode — Set Inline Suggestions Model",
-    placeHolder: `Current: ${current} (via OpenCode ${gateway === "console" ? "Console" : "Go"})`,
+    title: "OpenCode — インライン補完モデルを設定",
+    placeHolder: `現在: ${current}（OpenCode ${gateway === "console" ? "Console" : "Go"}）`,
   });
   if (!picked) return;
   if (picked.action === "custom") {
     const value = await vscode.window.showInputBox({
-      title: "Custom inline suggestions model id",
+      title: "カスタムのインライン補完モデル ID",
       value: current,
-      prompt: "Any model id available on the selected gateway; the vetted list is a starting point, not a restriction.",
+      prompt: "選択中のゲートウェイで利用できるモデル ID を入力してください（一覧は推奨候補の目安です）。",
     });
     if (value === undefined || !value.trim()) return;
     await configuration.update(INLINE_SUGGESTIONS_MODEL_SETTING, value.trim(), vscode.ConfigurationTarget.Global);
-    void vscode.window.showInformationMessage(`OpenCode inline suggestions model set to ${value.trim()}.`);
+    void vscode.window.showInformationMessage(`OpenCode のインライン補完モデルを「${value.trim()}」に設定しました。`);
     return;
   }
   if (!picked.action) return;
@@ -310,46 +326,48 @@ async function setInlineSuggestionsModel(): Promise<void> {
   let suffix = "";
   if (picked.action.gateway !== gateway) {
     await configuration.update(INLINE_SUGGESTIONS_GATEWAY_SETTING, picked.action.gateway, vscode.ConfigurationTarget.Global);
-    suffix = ` and switched the gateway to OpenCode ${picked.action.gateway === "console" ? "Console" : "Go"}`;
+    suffix = `（ゲートウェイも OpenCode ${picked.action.gateway === "console" ? "Console" : "Go"} に切り替えました）`;
   }
-  void vscode.window.showInformationMessage(`OpenCode inline suggestions model set to ${picked.action.id}${suffix}. Applies on the next keystroke.`);
+  void vscode.window.showInformationMessage(`OpenCode のインライン補完モデルを「${picked.action.id}」に設定しました${suffix}。次の入力から反映されます。`);
 }
 
 async function testConnection(provider: OpenCodeProvider, mode: OpenCodeMode, output: vscode.OutputChannel): Promise<void> {
   try {
     const result = await provider.testConnection();
     output.appendLine(`[test] mode=${mode} model=${result.model} responseLength=${String(result.text.length)}`);
-    vscode.window.showInformationMessage(`OpenCode ${label(mode)} inference verified with ${result.model}: ${result.text.slice(0, 80)}`);
+    vscode.window.showInformationMessage(`OpenCode ${label(mode)} の推論接続を確認しました（${result.model}）: ${result.text.slice(0, 80)}`);
   } catch (error) {
     output.appendLine(`[test] mode=${mode} ${messageOf(error)}`);
-    vscode.window.showErrorMessage(`OpenCode connection test failed: ${messageOf(error)}`);
+    vscode.window.showErrorMessage(`OpenCode の接続テストに失敗しました: ${messageOf(error)}`);
   }
 }
 
 interface UsageQuickPickItem extends vscode.QuickPickItem {
-  action?: "manage" | "diagnostics";
+  action?: "manage" | "diagnostics" | "help";
 }
 
 async function showUsage(provider: OpenCodeProvider, management = false): Promise<void> {
   const snapshot = management ? provider.getManagementUsageSnapshot() : provider.getUsageSnapshot();
   const picked = await vscode.window.showQuickPick<UsageQuickPickItem>([
     ...formatUsageRows(snapshot).map(toUsageQuickPickItem),
-    { label: "Actions", kind: vscode.QuickPickItemKind.Separator },
-    { label: "$(account) Manage OpenCode connection", action: "manage", alwaysShow: true },
-    { label: "$(info) Show diagnostics", action: "diagnostics", alwaysShow: true },
+    { label: "操作", kind: vscode.QuickPickItemKind.Separator },
+    { label: "$(account) OpenCode の接続を管理", action: "manage", alwaysShow: true },
+    { label: "$(info) 診断情報を表示", action: "diagnostics", alwaysShow: true },
+    { label: "$(question) ヘルプを表示", action: "help", alwaysShow: true },
   ], {
-    title: snapshot.updatedAt ? `OpenCode usage — updated ${new Date(snapshot.updatedAt).toLocaleTimeString()}` : "OpenCode usage",
-    placeHolder: "Locally tracked OpenCode inference tokens",
+    title: snapshot.updatedAt ? `OpenCode 使用量 — 最終更新 ${new Date(snapshot.updatedAt).toLocaleTimeString("ja-JP")}` : "OpenCode 使用量",
+    placeHolder: "ローカルで集計した OpenCode の推論トークン数",
     matchOnDescription: true,
     matchOnDetail: true,
   });
   if (picked?.action === "manage") await vscode.commands.executeCommand("opencodeCopilot.manage");
   else if (picked?.action === "diagnostics") await vscode.commands.executeCommand("opencodeCopilot.diagnostics");
+  else if (picked?.action === "help") await vscode.commands.executeCommand("opencodeCopilot.showHelp");
 }
 
-function toUsageQuickPickItem(row: UsageDisplayRow): UsageQuickPickItem {
+function toUsageQuickPickItem(row: UsageDisplayRow): UsageDisplayRow & UsageQuickPickItem {
   const icon = { tracked: "$(symbol-numeric)", request: "$(history)", empty: "$(circle-slash)" }[row.kind];
-  return { label: `${icon} ${row.label}`, description: row.description, detail: row.detail, alwaysShow: true };
+  return { ...row, label: `${icon} ${row.label}`, description: row.description, detail: row.detail, alwaysShow: true };
 }
 
 async function diagnostics(auth: OpenCodeAuth, providers: OpenCodeProviders, journal?: vscode.Memento): Promise<void> {
@@ -364,21 +382,21 @@ async function diagnostics(auth: OpenCodeAuth, providers: OpenCodeProviders, jou
   const accounts = await storedAccounts(auth);
   const journalLines = journal ? await describeJournal(journal) : [];
   const lines = [
-    "# OpenCode Bridge for Copilot Chat diagnostics", "", `- VS Code: ${vscode.version}`,
-    `- Console accounts (derived from stored sessions): ${profiles.length ? profiles.join(", ") : "none"}`,
-    `- Active Console profile: ${activeConsole}`,
-    `- Active Console session: ${session ? "present" : "missing"}`,
-    `- Console organization selected: ${session?.orgId ? (session.scopedOrgId ? "yes (server-scoped at sign-in)" : "yes") : "no"}`,
-    `- Accounts: ${accounts.length ? accounts.map((account) => `${account.profile}${account.email ? ` (${account.email})` : ""}`).join(", ") : "none"}`,
+    "# OpenCode Bridge for Copilot Chat 診断レポート", "", `- VS Code バージョン: ${vscode.version}`,
+    `- Console アカウント（保存済みセッションから取得）: ${profiles.length ? profiles.join(", ") : "なし"}`,
+    `- アクティブな Console プロファイル: ${activeConsole}`,
+    `- アクティブな Console セッション: ${session ? "あり" : "なし"}`,
+    `- Console 組織の選択状態: ${session?.orgId ? (session.scopedOrgId ? "選択済み（サインイン時にサーバーで固定）" : "選択済み") : "未選択"}`,
+    `- アカウント一覧: ${accounts.length ? accounts.map((account) => `${account.profile}${account.email ? ` (${account.email})` : ""}`).join(", ") : "なし"}`,
     ...journalLines, "",
     ...(await Promise.all(modelGroups.map(async ({ mode, models }) => [
       `## OpenCode ${label(mode)}`,
       "",
-      `- Command-managed credential: ${(await auth.hasCredential(mode === "console" ? activeConsole : DEFAULT_CONSOLE_PROFILE)) ? "present" : "missing"}`,
-      `- Registered models: ${models.length}`,
-      `- Management-entry tracked usage: ${providers[mode].getManagementUsageSnapshot().tracked?.totalTokens ?? 0} tokens`,
+      `- コマンド管理の認証情報: ${(await auth.hasCredential(mode === "console" ? activeConsole : DEFAULT_CONSOLE_PROFILE)) ? "あり" : "なし"}`,
+      `- 登録済みモデル数: ${models.length}`,
+      `- 管理対象エントリーの集計使用量: ${providers[mode].getManagementUsageSnapshot().tracked?.totalTokens ?? 0} トークン`,
       "",
-      ...models.map((model) => `- ${model.id} (${model.maxInputTokens} input tokens)`),
+      ...models.map((model) => `- ${model.id}（最大入力 ${model.maxInputTokens} トークン）`),
       "",
     ]))).flat(),
   ];
@@ -401,13 +419,13 @@ async function storedAccounts(auth: OpenCodeAuth): Promise<StoredAccount[]> {
 /** Human-readable journal summary for diagnostics. */
 async function describeJournal(state: vscode.Memento): Promise<string[]> {
   const journal = readJournal(state);
-  if (!Object.keys(journal).length) return ["- Model-entry journal: empty (VS Code has not asked for entries yet)"];
+  if (!Object.keys(journal).length) return ["- モデルエントリー履歴: 空（VS Code からのモデル照会がまだありません）"];
   const rows = Object.entries(journal).map(([key, record]) => {
     const details = [record.origin, record.profile ? `profile=${record.profile}` : undefined, record.label ? `label=${record.label}` : undefined]
       .filter(Boolean).join(", ");
-    return `  - ${key}: ${details}, ${record.modelCount} models, last asked ${new Date(record.updatedAt).toLocaleString()}`;
+    return `  - ${key}: ${details}, ${record.modelCount} モデル, 最終照会 ${new Date(record.updatedAt).toLocaleString("ja-JP")}`;
   });
-  return [`- Model-entry journal (VS Code side):`, ...rows];
+  return [`- モデルエントリー履歴（VS Code 側）:`, ...rows];
 }
 
 /** Reconciles stored accounts against the model-entry journal and offers fixes. */
@@ -417,10 +435,10 @@ async function showReconciliation(auth: OpenCodeAuth, journal: vscode.Memento): 
   const { entriesWithoutCredentials, accountsWithoutEntries } = reconcile(state, accounts);
   if (!entriesWithoutCredentials.length && !accountsWithoutEntries.length) {
     const chosen = await vscode.window.showInformationMessage(
-      "OpenCode is in sync: every signed-in account is referenced by a model entry, and every device-session entry has a stored session.",
-      "Show diagnostics",
+      "OpenCode は同期されています。すべてのサインイン済みアカウントがモデルエントリーから参照されており、認証情報切れのエントリーもありません。",
+      "診断情報を表示",
     );
-    if (chosen === "Show diagnostics") await vscode.commands.executeCommand("opencodeCopilot.diagnostics");
+    if (chosen === "診断情報を表示") await vscode.commands.executeCommand("opencodeCopilot.diagnostics");
     return;
   }
   const actions: Array<{ label: string; description?: string; run: () => Promise<void> }> = [];
@@ -428,22 +446,22 @@ async function showReconciliation(auth: OpenCodeAuth, journal: vscode.Memento): 
   const orphanAccounts = accountsWithoutEntries.filter((account) => account.session).map((account) => account.profile);
   if (orphanAccounts.length) {
     actions.push({
-      label: `$(add) Add an entry for profile ${orphanAccounts.join(", ")}`,
-      description: "Signed in, but no model entry uses this account",
+      label: `$(add) プロファイル ${orphanAccounts.join(", ")} のエントリーを追加`,
+      description: "サインイン済みですが、モデルエントリーから参照されていません",
       run: async () => { await vscode.commands.executeCommand(OPEN_MODEL_PICKER_COMMAND); },
     });
   }
   if (staleLabels) {
     actions.push({
-      label: "$(trash) Review entries without stored credentials",
+      label: "$(trash) 認証情報が見つからないエントリーを確認",
       description: staleLabels,
       run: async () => { await vscode.commands.executeCommand(OPEN_MODEL_PICKER_COMMAND); },
     });
   }
-  actions.push({ label: "$(info) Show full diagnostics", run: async () => { await vscode.commands.executeCommand("opencodeCopilot.diagnostics"); } });
+  actions.push({ label: "$(info) 詳細な診断情報を表示", run: async () => { await vscode.commands.executeCommand("opencodeCopilot.diagnostics"); } });
   const picked = await vscode.window.showQuickPick(actions, {
-    title: "OpenCode — Review entries and accounts",
-    placeHolder: `${entriesWithoutCredentials.length} entr${entriesWithoutCredentials.length === 1 ? "y" : "ies"} without stored credentials, ${accountsWithoutEntries.length} account${accountsWithoutEntries.length === 1 ? "" : "s"} without model entries`,
+    title: "OpenCode — エントリーとアカウントの整合性確認",
+    placeHolder: `認証情報なし: ${entriesWithoutCredentials.length} 件 / 未紐付けアカウント: ${accountsWithoutEntries.length} 件`,
   });
   if (picked) await picked.run();
 }

@@ -4,7 +4,7 @@ import { DEFAULT_CONSOLE_PROFILE, normalizeConsoleProfile } from "./auth/auth";
 export type CredentialOrigin = "key" | "session";
 
 export function consoleProfileFromConfiguration(configuration: Readonly<Record<string, unknown>> | undefined): string {
-  if (configuration?.profile !== undefined && typeof configuration.profile !== "string") throw new Error("Account profile must be a string");
+  if (configuration?.profile !== undefined && typeof configuration.profile !== "string") throw new Error("アカウントプロファイルは文字列で指定してください");
   return normalizeConsoleProfile(typeof configuration?.profile === "string" ? configuration.profile : DEFAULT_CONSOLE_PROFILE);
 }
 

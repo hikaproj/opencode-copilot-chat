@@ -1,7 +1,7 @@
 {
   "name": "opencode-bridge-for-copilot-chat",
-  "displayName": "OpenCode Bridge for Copilot Chat",
-  "description": "Use OpenCode Console and Go models in GitHub Copilot Chat.",
+  "displayName": "OpenCode Bridge for Copilot Chat（日本語版）",
+  "description": "OpenCode Console（登録済み全モデル）と OpenCode Go のモデルを GitHub Copilot Chat で利用できるようにします。",
   "version": "2.1.10",
   "publisher": "grikomsn",
   "license": "MIT",
@@ -42,44 +42,48 @@
   "contributes": {
     "commands": [
       {
+        "command": "opencodeCopilot.showHelp",
+        "title": "OpenCode: ヘルプを表示"
+      },
+      {
         "command": "opencodeCopilot.setInlineSuggestionsModel",
-        "title": "OpenCode: Set Inline Suggestions Model"
+        "title": "OpenCode: インライン補完モデルを設定"
       },
       {
         "command": "opencodeCopilot.manage",
-        "title": "OpenCode: Manage Connection"
+        "title": "OpenCode: 接続を管理"
       },
       {
         "command": "opencodeCopilot.manageConsole",
-        "title": "OpenCode Console: Manage Connection"
+        "title": "OpenCode Console: 接続を管理"
       },
       {
         "command": "opencodeCopilot.manageGo",
-        "title": "OpenCode Go: Manage Connection"
+        "title": "OpenCode Go: 接続を管理"
       },
       {
         "command": "opencodeCopilot.addConsoleAccount",
-        "title": "OpenCode: Add Console Account"
+        "title": "OpenCode: Console アカウントを追加"
       },
       {
         "command": "opencodeCopilot.selectConsoleProfile",
-        "title": "OpenCode: Select Console Profile for Usage and Management"
+        "title": "OpenCode: 使用量と管理対象の Console プロファイルを選択"
       },
       {
         "command": "opencodeCopilot.refreshModels",
-        "title": "OpenCode: Refresh Models (Active Console Profile)"
+        "title": "OpenCode: モデル一覧を更新（アクティブな Console プロファイル）"
       },
       {
         "command": "opencodeCopilot.testConnection",
-        "title": "OpenCode: Test Connection (Active Console Profile)"
+        "title": "OpenCode: 接続テスト（アクティブな Console プロファイル）"
       },
       {
         "command": "opencodeCopilot.showUsage",
-        "title": "OpenCode: Show Usage"
+        "title": "OpenCode: 使用量を表示"
       },
       {
         "command": "opencodeCopilot.diagnostics",
-        "title": "OpenCode: Show Diagnostics"
+        "title": "OpenCode: 診断情報を表示"
       }
     ],
     "configuration": {
@@ -93,20 +97,20 @@
           ],
           "default": "console",
           "enumDescriptions": [
-            "Target OpenCode Console for generic connection, refresh, and test commands",
-            "Target OpenCode Go for generic connection, refresh, and test commands"
+            "汎用の接続・更新・テストコマンドで OpenCode Console を対象にします",
+            "汎用の接続・更新・テストコマンドで OpenCode Go を対象にします"
           ],
-          "description": "OpenCode group targeted by generic connection, refresh, and test commands. Console and Go models remain visible as separate provider groups. The legacy zen value is treated as console."
+          "description": "汎用の接続管理・モデル更新・接続テストコマンドが対象とするグループです。Console と Go のモデル自体は別々のプロバイダーとして常に表示されます。旧設定値の zen は console として扱われます。"
         },
         "opencode.freeOnly": {
           "type": "boolean",
           "default": true,
-          "description": "Show only zero-cost OpenCode Console models in the model picker."
+          "description": "Console の API キーエントリーで、opencode の無料（コスト 0）モデルのみを表示します。Console に登録したカスタムプロバイダー（console-*）と Go のモデルは常に表示されます。"
         },
         "opencode.inlineSuggestions": {
           "type": "boolean",
           "default": false,
-          "description": "Experimental. Provide ghost-text inline completions while typing, powered by the OpenCode gateway with thinking forced off. Credentials, prompts, and document context are never logged."
+          "description": "実験的機能。入力中に OpenCode ゲートウェイ経由でゴーストテキストのインライン補完を表示します（思考は強制オフ）。認証情報やプロンプトはログに記録されません。"
         },
         "opencode.inlineSuggestionsGateway": {
           "type": "string",
@@ -116,61 +120,61 @@
           ],
           "default": "go",
           "enumDescriptions": [
-            "Send inline completion requests through OpenCode Go",
-            "Send inline completion requests through OpenCode Console"
+            "インライン補完リクエストを OpenCode Go 経由で送信します",
+            "インライン補完リクエストを OpenCode Console 経由で送信します"
           ],
-          "description": "OpenCode gateway used for inline completion requests, independent of the chat provider in use. The legacy zen value is treated as console."
+          "description": "インライン補完リクエストに使用する OpenCode ゲートウェイです（チャット用プロバイダーとは独立）。旧設定値の zen は console として扱われます。"
         },
         "opencode.inlineSuggestionsModel": {
           "type": "string",
           "default": "qwen3.7-plus",
-          "description": "Model id used for inline completions. Choose a model with a genuine non-thinking mode, such as qwen3.7-plus (Go) or qwen3.6-plus (Console); reasoning-first models are too slow for ghost text."
+          "description": "インライン補完に使用するモデル ID です。Go の qwen3.7-plus や Console の qwen3.6-plus のように非思考モードを持つモデルを選んでください。"
         },
         "opencode.inlineSuggestionsAccount": {
           "type": "string",
           "default": "default",
           "pattern": "^(|[a-z0-9][a-z0-9._-]{0,63})$",
-          "description": "Device-code account whose stored session authenticates inline completion requests; the session token works for both gateways. Defaults to the default account."
+          "description": "インライン補完リクエストの認証に使用するデバイスコード認証アカウントのプロファイル ID です（既定: default）。"
         },
         "opencode.inlineSuggestionsChatInput": {
           "type": "boolean",
           "default": false,
-          "description": "Also offer inline completions inside the Copilot Chat prompt box."
+          "description": "Copilot Chat の入力欄でもインライン補完を表示します。"
         },
         "opencode.inlineSuggestionsDebounceMs": {
           "type": "number",
           "default": 300,
           "minimum": 50,
           "maximum": 2000,
-          "description": "Debounce window in milliseconds between typing and an inline completion request."
+          "description": "入力停止からインライン補完リクエストを送信するまでの待機時間（ミリ秒）です。"
         },
         "opencode.inlineSuggestionsTimeoutMs": {
           "type": "number",
           "default": 3000,
           "minimum": 500,
           "maximum": 15000,
-          "description": "Per-request timeout in milliseconds for inline completions."
+          "description": "インライン補完リクエスト 1 件あたりのタイムアウト時間（ミリ秒）です。"
         },
         "opencode.inlineSuggestionsMaxTokens": {
           "type": "number",
           "default": 128,
           "minimum": 16,
           "maximum": 1024,
-          "description": "Maximum tokens generated per inline completion."
+          "description": "インライン補完で生成する最大トークン数です。"
         },
         "opencode.inlineSuggestionsPrefixLines": {
           "type": "number",
           "default": 10,
           "minimum": 1,
           "maximum": 100,
-          "description": "Lines of document context sent before the cursor."
+          "description": "カーソルより前から送信するコンテキストの行数です。"
         },
         "opencode.inlineSuggestionsSuffixChars": {
           "type": "number",
           "default": 300,
           "minimum": 0,
           "maximum": 5000,
-          "description": "Characters of document context sent after the cursor."
+          "description": "カーソルより後から送信するコンテキストの文字数です。"
         },
         "opencode.reasoningEffort": {
           "type": "string",
@@ -187,17 +191,17 @@
           ],
           "default": "high",
           "enumDescriptions": [
-            "Disable optional thinking when supported",
-            "Enable thinking with the provider default",
-            "Let the model choose how much to think",
-            "Use minimal reasoning for faster responses",
-            "Use lighter reasoning for faster responses",
-            "Balance response speed and reasoning depth",
-            "Use greater reasoning depth for complex tasks",
-            "Use extra-high reasoning effort when supported",
-            "Use the maximum reasoning effort when supported"
+            "対応している場合は任意の思考を無効にします",
+            "プロバイダー既定の設定で思考を有効にします",
+            "思考量をモデルに自動判断させます",
+            "高速応答のため最小限の推論を使用します",
+            "高速応答のため軽めの推論を使用します",
+            "応答速度と推論の深さのバランスを取ります",
+            "複雑なタスク向けに深めの推論を使用します",
+            "対応している場合は超高の推論を使用します",
+            "対応している場合は最大の推論を使用します"
           ],
-          "description": "Legacy fallback thinking mode. Per-family opencode.thinking settings and per-model composer selections take precedence."
+          "description": "従来のフォールバック思考モード設定です。ファミリー別の opencode.thinking 設定およびモデルごとの選択が優先されます。"
         },
         "opencode.thinking.deepseek": {
           "type": "string",
@@ -210,13 +214,13 @@
           ],
           "default": "high",
           "enumDescriptions": [
-            "Disable optional DeepSeek thinking",
-            "Use light DeepSeek thinking",
-            "Use balanced DeepSeek thinking",
-            "Use greater DeepSeek thinking depth",
-            "Use maximum DeepSeek thinking depth"
+            "DeepSeek の任意の思考を無効にします",
+            "軽めの思考を使用します",
+            "バランスの取れた思考を使用します",
+            "深めの思考を使用します",
+            "最大の思考を使用します"
           ],
-          "description": "Default thinking effort for DeepSeek models when no per-model composer selection is set."
+          "description": "モデルごとの指定がない場合の DeepSeek モデルの既定思考量です。"
         },
         "opencode.thinking.glm": {
           "type": "string",
@@ -228,12 +232,12 @@
           ],
           "default": "high",
           "enumDescriptions": [
-            "Disable optional GLM thinking",
-            "Enable thinking with the provider default",
-            "Use high GLM reasoning effort when supported",
-            "Use maximum GLM reasoning effort when supported"
+            "GLM の任意の思考を無効にします",
+            "プロバイダー既定の設定で思考を有効にします",
+            "対応している場合は高い思考量を使用します",
+            "対応している場合は最大の思考量を使用します"
           ],
-          "description": "Default thinking mode or effort for GLM models when no per-model composer selection is set."
+          "description": "モデルごとの指定がない場合の GLM モデルの既定思考設定です。"
         },
         "opencode.thinking.kimi": {
           "type": "string",
@@ -243,10 +247,10 @@
           ],
           "default": "on",
           "enumDescriptions": [
-            "Enable Kimi thinking",
-            "Disable optional Kimi thinking"
+            "Kimi の思考を有効にします",
+            "Kimi の任意の思考を無効にします"
           ],
-          "description": "Default thinking mode for Kimi models when no per-model composer selection is set."
+          "description": "モデルごとの指定がない場合の Kimi モデルの既定思考モードです。"
         },
         "opencode.thinking.minimax": {
           "type": "string",
@@ -256,10 +260,10 @@
           ],
           "default": "on",
           "enumDescriptions": [
-            "Disable optional MiniMax thinking",
-            "Enable MiniMax thinking"
+            "MiniMax の任意の思考を無効にします",
+            "MiniMax の思考を有効にします"
           ],
-          "description": "Default thinking mode for MiniMax models when no per-model composer selection is set."
+          "description": "モデルごとの指定がない場合の MiniMax モデルの既定思考モードです。"
         },
         "opencode.thinking.openai": {
           "type": "string",
@@ -272,13 +276,13 @@
           ],
           "default": "high",
           "enumDescriptions": [
-            "Disable optional OpenAI reasoning",
-            "Use light OpenAI reasoning",
-            "Use balanced OpenAI reasoning",
-            "Use greater OpenAI reasoning depth",
-            "Use extra-high OpenAI reasoning effort"
+            "OpenAI の任意の推論を無効にします",
+            "軽めの推論を使用します",
+            "バランスの取れた推論を使用します",
+            "深めの推論を使用します",
+            "超高の推論を使用します"
           ],
-          "description": "Default reasoning effort for OpenAI models when no per-model composer selection is set."
+          "description": "モデルごとの指定がない場合の OpenAI モデルの既定推論量です。"
         },
         "opencode.thinking.mimo": {
           "type": "string",
@@ -290,12 +294,12 @@
           ],
           "default": "high",
           "enumDescriptions": [
-            "Disable optional MiMo thinking",
-            "Use light MiMo thinking",
-            "Use balanced MiMo thinking",
-            "Use greater MiMo thinking depth"
+            "MiMo の任意の思考を無効にします",
+            "軽めの思考を使用します",
+            "バランスの取れた思考を使用します",
+            "深めの思考を使用します"
           ],
-          "description": "Default thinking effort for MiMo models when no per-model composer selection is set."
+          "description": "モデルごとの指定がない場合の MiMo モデルの既定思考量です。"
         },
         "opencode.thinking.qwen": {
           "type": "string",
@@ -306,11 +310,11 @@
           ],
           "default": "auto",
           "enumDescriptions": [
-            "Let Qwen choose whether to think",
-            "Enable Qwen thinking",
-            "Disable optional Qwen thinking"
+            "思考するかどうかを Qwen に自動判断させます",
+            "Qwen の思考を有効にします",
+            "Qwen の任意の思考を無効にします"
           ],
-          "description": "Default thinking mode for Qwen models when no per-model composer selection is set."
+          "description": "モデルごとの指定がない場合の Qwen モデルの既定思考モードです。"
         },
         "opencode.thinking.qwenBudget": {
           "type": "string",
@@ -323,47 +327,47 @@
           ],
           "default": "auto",
           "enumDescriptions": [
-            "Use the provider default thinking budget",
-            "Allow up to 4,096 thinking tokens",
-            "Allow up to 16,384 thinking tokens",
-            "Allow up to 32,768 thinking tokens",
-            "Allow up to 81,920 thinking tokens"
+            "プロバイダー既定の思考予算を使用します",
+            "最大 4,096 思考トークンまで許可します",
+            "最大 16,384 思考トークンまで許可します",
+            "最大 32,768 思考トークンまで許可します",
+            "最大 81,920 思考トークンまで許可します"
           ],
-          "description": "Default Qwen thinking budget. Auto omits the budget so the provider chooses it."
+          "description": "Qwen の既定思考予算です。auto を選ぶとプロバイダーの既定値に委ねます。"
         },
         "opencode.maxOutputTokens": {
           "type": "number",
           "default": 0,
           "minimum": 0,
-          "description": "Optional output-token limit. Use 0 to use the model's advertised maximum."
+          "description": "出力トークン数の上限です。0 を指定するとモデルが公開している最大値を使用します。"
         },
         "opencode.requestTimeoutSeconds": {
           "type": "number",
           "default": 600,
           "minimum": 10,
-          "description": "Maximum OpenCode request duration in seconds."
+          "description": "OpenCode リクエストの最大待機時間（秒）です。"
         },
         "opencode.streamIdleTimeoutSeconds": {
           "type": "number",
           "default": 120,
           "minimum": 10,
-          "description": "Maximum time without a streamed response event before cancellation."
+          "description": "ストリーム応答が途絶えてからキャンセルするまでの時間（秒）です。"
         },
         "opencode.catalogCacheMinutes": {
           "type": "number",
           "default": 5,
           "minimum": 1,
-          "description": "How long the live OpenCode model catalog is reused before refreshing."
+          "description": "取得したモデルカタログを再取得するまでキャッシュする時間（分）です。"
         },
         "opencode.debugLogging": {
           "type": "boolean",
           "default": false,
-          "description": "Log request, response, retry, and discovery metadata. Credentials, prompts, responses, and tool data are never logged."
+          "description": "リクエスト・応答・リトライ・モデル取得のメタデータをログ出力します。認証情報・プロンプト・応答本文・ツールデータは記録されません。"
         },
         "opencode.showUsageStatusBar": {
           "type": "boolean",
           "default": true,
-          "description": "Show locally tracked OpenCode inference usage in the status bar."
+          "description": "ローカルで集計した OpenCode の推論使用量をステータスバーに表示します。"
         }
       }
     },
@@ -376,14 +380,14 @@
           "properties": {
             "apiKey": {
               "type": "string",
-              "title": "OpenCode Service Account API Key",
-              "description": "Service-account API key for this OpenCode Console provider entry. Takes precedence over device-code profiles.",
+              "title": "OpenCode サービスアカウント API キー",
+              "description": "この OpenCode Console エントリー用のサービスアカウント API キーです。デバイスコードプロファイルより優先されます。",
               "secret": true
             },
             "profile": {
               "type": "string",
-              "title": "OpenCode Console Profile",
-              "description": "Account profile ID created with OpenCode: Add Console Account (device-code sign-in). Used when no API key is set.",
+              "title": "OpenCode Console プロファイル",
+              "description": "「OpenCode: Console アカウントを追加」で作成したアカウントのプロファイル ID です。API キーが未設定の場合に使用されます。",
               "default": "default",
               "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
             }
@@ -398,14 +402,14 @@
           "properties": {
             "apiKey": {
               "type": "string",
-              "title": "OpenCode Go API Key",
-              "description": "Service-account API key for this OpenCode Go provider entry. Takes precedence over account profiles.",
+              "title": "OpenCode Go API キー",
+              "description": "この OpenCode Go エントリー用のサービスアカウント API キーです。アカウントプロファイルより優先されます。",
               "secret": true
             },
             "profile": {
               "type": "string",
-              "title": "OpenCode Console Account Profile",
-              "description": "Account profile ID created with OpenCode: Add Console Account (device-code sign-in). The session token also authenticates the Go gateway. Used when no API key is set.",
+              "title": "OpenCode Console アカウントプロファイル",
+              "description": "「OpenCode: Console アカウントを追加」で作成したアカウントのプロファイル ID です。同一セッションで Go ゲートウェイも認証できます。",
               "default": "default",
               "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
             }

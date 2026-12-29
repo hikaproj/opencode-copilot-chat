@@ -37,16 +37,16 @@ export const DEFAULT_INLINE_PREFIX_LINES = 10;
 export const DEFAULT_INLINE_SUFFIX_CHARS = 300;
 export const DEFAULT_INLINE_SUGGESTIONS_CHAT_INPUT = false;
 
-export const INLINE_SUGGESTIONS_DOC = "Provide experimental ghost-text inline completions while typing.";
-export const INLINE_GATEWAY_DESCRIPTION = "OpenCode gateway used for inline completion requests, independent of the chat provider in use.";
-export const INLINE_MODEL_DESCRIPTION = "Model id used for inline completions. Use a model that supports a genuine non-thinking mode, such as qwen3.7-plus (Go) or qwen3.6-plus (Console).";
-export const INLINE_CHAT_INPUT_DESCRIPTION = "Also offer inline completions inside the Copilot Chat prompt box.";
-export const INLINE_ACCOUNT_DESCRIPTION = "Device-code account whose stored session authenticates inline completion requests; the session token works for both gateways. Defaults to the default account.";
-export const INLINE_DEBOUNCE_DESCRIPTION = "Debounce window in milliseconds between typing and an inline completion request.";
-export const INLINE_TIMEOUT_DESCRIPTION = "Per-request timeout in milliseconds for inline completions.";
-export const INLINE_MAX_TOKENS_DESCRIPTION = "Maximum tokens generated per inline completion.";
-export const INLINE_PREFIX_LINES_DESCRIPTION = "Lines of context sent before the cursor.";
-export const INLINE_SUFFIX_CHARS_DESCRIPTION = "Characters of context sent after the cursor.";
+export const INLINE_SUGGESTIONS_DOC = "入力中に実験的なゴーストテキストのインライン補完を表示します。";
+export const INLINE_GATEWAY_DESCRIPTION = "チャット用プロバイダーとは独立して、インライン補完に使用する OpenCode ゲートウェイを指定します。";
+export const INLINE_MODEL_DESCRIPTION = "インライン補完に使用するモデル ID。Go の qwen3.7-plus や Console の qwen3.6-plus のように非思考モードを持つモデルを推奨します。";
+export const INLINE_CHAT_INPUT_DESCRIPTION = "Copilot Chat の入力欄でもインライン補完を表示します。";
+export const INLINE_ACCOUNT_DESCRIPTION = "インライン補完の認証に使用するデバイスコード認証アカウントのプロファイル ID。既定は default です。";
+export const INLINE_DEBOUNCE_DESCRIPTION = "入力停止からインライン補完リクエストを送るまでの待機時間（ミリ秒）。";
+export const INLINE_TIMEOUT_DESCRIPTION = "インライン補完 1 リクエストあたりのタイムアウト時間（ミリ秒）。";
+export const INLINE_MAX_TOKENS_DESCRIPTION = "インライン補完で生成する最大トークン数。";
+export const INLINE_PREFIX_LINES_DESCRIPTION = "カーソルより前から送信するコンテキスト行数。";
+export const INLINE_SUFFIX_CHARS_DESCRIPTION = "カーソルより後から送信するコンテキスト文字数。";
 
 export function parseInlineGateway(value: unknown): InlineGateway {
   return value === "go" || value === "console" || value === "zen" ? resolveInlineGateway(value) : DEFAULT_INLINE_GATEWAY;

@@ -1,62 +1,70 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/grikomsn/opencode-copilot-chat/main/assets/cover.jpg" alt="OpenCode and GitHub Copilot" width="960">
+  <img src="https://raw.githubusercontent.com/grikomsn/opencode-copilot-chat/main/assets/cover.jpg" alt="OpenCode と GitHub Copilot" width="960">
 </p>
 
-<h1 align="center">OpenCode Bridge for Copilot Chat</h1>
+<h1 align="center">OpenCode Bridge for Copilot Chat（日本語版）</h1>
 
-<p align="center">Use OpenCode Console and OpenCode Go models directly from the GitHub Copilot Chat model picker in Visual Studio Code.</p>
+<p align="center">Visual Studio Code の GitHub Copilot Chat モデルピッカーから、OpenCode Console および OpenCode Go のモデルを直接利用できます。</p>
 
 <p align="center">
-  <a href="https://github.com/grikomsn/opencode-copilot-chat/releases/latest"><img src="https://img.shields.io/github/v/release/grikomsn/opencode-copilot-chat?style=flat-square&logo=github&label=Release" alt="Latest GitHub release"></a>
-  <a href="https://github.com/grikomsn/opencode-copilot-chat/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/grikomsn/opencode-copilot-chat/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status"></a>
-  <a href="https://github.com/grikomsn/opencode-copilot-chat/blob/main/LICENSE"><img src="https://img.shields.io/github/license/grikomsn/opencode-copilot-chat?style=flat-square" alt="MIT license"></a>
+  <a href="https://github.com/grikomsn/opencode-copilot-chat/releases/latest"><img src="https://img.shields.io/github/v/release/grikomsn/opencode-copilot-chat?style=flat-square&logo=github&label=Release" alt="最新リリース"></a>
+  <a href="https://github.com/grikomsn/opencode-copilot-chat/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/grikomsn/opencode-copilot-chat/ci.yml?branch=main&style=flat-square&label=CI" alt="CI ステータス"></a>
+  <a href="https://github.com/grikomsn/opencode-copilot-chat/blob/main/LICENSE"><img src="https://img.shields.io/github/license/grikomsn/opencode-copilot-chat?style=flat-square" alt="MIT ライセンス"></a>
 </p>
 
-This native VS Code `LanguageModelChatProvider` registers Console and Go as separate provider groups and streams their responses into Copilot Chat without a local proxy. VS Code 1.125 exposes the provider-entry configuration through the built-in Language Models UI; the packaged extension does not enable proposed APIs.
+ローカルプロキシを使わず、VS Code ネイティブの `LanguageModelChatProvider` として Console と Go を別々のプロバイダーグループで登録し、応答を Copilot Chat へ直接ストリーミングします。VS Code 1.125 以降の組み込み「言語モデルの管理」UI に対応しており、提案中（proposed）API は使用していません。
 
-## Highlights
+## 主な特徴
 
-- Separate OpenCode Console and Go model groups
-- Service-account API keys stay in each VS Code provider entry; the extension manages only device-code accounts in Secret Storage
-- Named accounts that serve both Console and Go from one device session
-- Credential-scoped live discovery, with six-hour persisted models.dev enrichment for Console and Go
-- Streaming text, reasoning, image inputs, and agent-mode tool calls
-- Thinking stays before the answer or tool calls, with parallel tool arguments and call IDs preserved across interleaved stream events.
-- Model-specific Thinking Effort and Qwen thinking-budget controls
-- Bounded gateway retries and context-aware token limits
-- Provider-entry-scoped inference-token tracking and secret-safe diagnostics
+- **OpenCode Console / Go を分離して登録**：用途やアカウントごとに使い分け可能
+- **`/console/api/v1/models` に対応**：認証済みの Console エントリ（API キー / デバイス認証）で、Console に登録されたすべてのプロバイダー（`opencode`・`opencode-go`・カスタムの `console-*` 接続）のモデルを取得して利用可能
+- **重複モデル ID の自動識別**：複数プロバイダー間で同じモデル ID がある場合は `<providerId>/<modelId>` 形式で自動的に区別
+- **安全な認証管理**：API キーは VS Code の各プロバイダーエントリに保持され、拡張機能が管理するのはデバイスコード認証のセッション（SecretStorage）のみ
+- **共通アカウント利用**：1 つのデバイス認証アカウントで Console と Go の両方に対応
+- **models.dev メタデータ補完**：認証情報ごとにモデルを取得し、最大 6 時間キャッシュされたメタデータで詳細情報を補完
+- **ストリーミング＆ツール対応**：テキスト・思考プロセス（Reasoning）・画像入力・エージェントモードのツール呼び出しに対応（並列ツール呼び出しの引数と ID を保持）
+- **モデル別の思考・コンテキスト制御**：思考の強さ（Thinking Effort）、Qwen 思考バジェット、コンテキスト上限をモデルごとに設定可能
+- **リトライ＆使用量トラッキング**：一時エラー時の自動リトライ、コンテキストに応じたトークン上限調整、エントリ別のトークン使用量記録とシークレットを隠した診断情報
 
-## Quick start
+## クイックスタート
 
-1. Install [OpenCode Bridge for Copilot Chat](https://marketplace.visualstudio.com/items?itemName=grikomsn.opencode-bridge-for-copilot-chat) from the Visual Studio Marketplace. You need VS Code 1.125 or newer and GitHub Copilot Chat.
-2. Alternatively, run `code --install-extension grikomsn.opencode-bridge-for-copilot-chat`. For manual installation, download the `.vsix` from the [latest GitHub release](https://github.com/grikomsn/opencode-copilot-chat/releases/latest) and run `code --install-extension ./opencode-bridge-for-copilot-chat-<version>.vsix --force`.
-3. For Console or Go, open **Manage Language Models**, choose **Add Models**, select the provider, name the entry, and paste its service-account API key. Both Console and Go entries can instead reference an OpenCode account by profile ID: Console may use a device-code sign-in, and Go accepts either a device-code profile or an account-scoped Go key.
-4. For device-code sign-in, run **OpenCode: Add Console Account**, choose a profile ID, then add a Console (or Go) entry in **Manage Language Models** with the same profile ID and no API key.
-5. Optional: key entries are scoped by their key fingerprint, so rotating a key re-scopes authentication and usage automatically.
-6. Repeat any flow for another account or key — for example Console on a personal account and Go on a work subscription — then enable the models you want in Copilot Chat. **Review entries and accounts** in the Manage Connection menu keeps the two sides in step.
+1. VS Code 1.125 以降と GitHub Copilot Chat を準備し、Marketplace から [OpenCode Bridge for Copilot Chat](https://marketplace.visualstudio.com/items?itemName=grikomsn.opencode-bridge-for-copilot-chat) をインストールするか、以下を実行します。
+   ```bash
+   code --install-extension grikomsn.opencode-bridge-for-copilot-chat
+   ```
+   手動インストールの場合は [GitHub Releases](https://github.com/grikomsn/opencode-copilot-chat/releases/latest) から `.vsix` を取得し、`code --install-extension ./opencode-bridge-for-copilot-chat-<version>.vsix --force` を実行します。
+2. **API キーで使う場合**：コマンドパレット等から **言語モデルの管理** → **モデルの追加** を開き、Console または Go を選んで名前と API キーを入力します。
+3. **デバイス認証で使う場合**：**OpenCode: Console アカウントを追加** を実行してプロファイル ID を作成し、**言語モデルの管理** で同じプロファイル ID を指定（API キーは空欄）してエントリを追加します。
+4. **ヘルプを開く**：使い方がわからない場合は、コマンドパレットから **OpenCode: ヘルプを表示** を実行するか、ステータスバーの使用量メニュー・接続管理メニューの「ヘルプを表示」から日本語ヘルプガイドを開けます。
 
-Marketplace installations receive updates through VS Code. Manual VSIX installations can be updated by installing the newest release asset.
+### モデル一覧と `opencode.freeOnly` の挙動
 
-### Moving from the previous extension
+- 認証済みの Console API キーおよびデバイス認証セッションは `https://opencode.ai/console/api/v1/models` からモデルを取得し、Console に登録済みの全プロバイダーのモデルを利用できます（古い Console サーバーでは 404 時に `/api/config` へ自動フォールバックします）。
+- `opencode.freeOnly`（既定: `true`）は、OpenCode 従量課金（`opencode`）の無料モデル絞り込みにのみ適用されます。カスタム Console 接続（`console-*`）および Go（`opencode-go`）のモデルは引き続き表示されます。
+- 未認証のフォールバック時は公開の `https://opencode.ai/inference/v1/models` を参照し、推論リクエスト本体は引き続き `https://opencode.ai/inference/*` を使用します。
 
-Version 1.0.0 starts a new listing with ID `grikomsn.opencode-bridge-for-copilot-chat`. Disable or uninstall `grikomsn.opencode-bridge-copilot-chat` before installing the new extension to avoid duplicate providers and commands. Sign in again or re-enter your API keys in the new extension; its Secret Storage and local usage state are separate. Existing `opencode.*` workspace settings retain their names.
+## 旧拡張機能からの移行
 
-Composer controls override workspace defaults; ordered effort controls default to High, binary controls default On, and Qwen defaults Auto. Console and Go use each entry's authenticated live catalog, while a Console device-code profile shows only models enabled for the account's organization — scoped by Console at sign-in when it grants org scope, otherwise picked explicitly (single-organization accounts self-select; there is no silent default). Click the OpenCode status-bar item to inspect tokens for the most recently used entry.
+v1.0.0 以降は新しい拡張機能 ID `grikomsn.opencode-bridge-for-copilot-chat` を使用しています。重複を避けるため、旧版の `grikomsn.opencode-bridge-copilot-chat` は無効化またはアンインストールしてください。SecretStorage と使用量データは別管理となるため、再度サインインまたは API キーを入力してください。既存の `opencode.*` ワークスペース設定名はそのまま引き継がれます。
 
-Context token counts are estimates. Tool-result text, tool arguments, thinking, and image inputs are included in context budgeting. If the service rejects a full context window, run `/compact` in Copilot Chat, reduce attachments or tool output, or start a new chat.
+## コンテキスト上限について
 
-## Documentation
+コンテキストのトークン数は推定値です（ツール結果・ツール引数・思考内容・画像入力を含めて計算されます）。サーバー側からコンテキスト超過エラーが返った場合は、Copilot Chat で `/compact` を実行するか、添付ファイル・ツール出力を減らすか、新しいチャットを開始してください。
 
-- [Setup, commands, settings, and troubleshooting](https://github.com/grikomsn/opencode-copilot-chat/blob/main/docs/setup.md)
-- [Models and pricing](https://github.com/grikomsn/opencode-copilot-chat/blob/main/docs/models.md)
-- [Credential handling and security](https://github.com/grikomsn/opencode-copilot-chat/blob/main/docs/security.md)
-- [Development and releases](https://github.com/grikomsn/opencode-copilot-chat/blob/main/docs/development.md)
+## ドキュメント
 
-## Related projects
+- [セットアップ・コマンド・設定・トラブルシューティング (docs/setup.md)](https://github.com/grikomsn/opencode-copilot-chat/blob/main/docs/setup.md)
+- [モデル一覧と料金 (docs/models.md)](https://github.com/grikomsn/opencode-copilot-chat/blob/main/docs/models.md)
+- [認証情報の扱いとセキュリティ (docs/security.md)](https://github.com/grikomsn/opencode-copilot-chat/blob/main/docs/security.md)
+- [開発・リリース手順 (docs/development.md)](https://github.com/grikomsn/opencode-copilot-chat/blob/main/docs/development.md)
+
+> **開発時の注意**：このリポジトリは `src/kit/` に git サブモジュール（`copilot-chat-kit`）を含みます。ローカルでテスト・ビルドする場合は `git submodule update --init && npm ci && npm test` を実行してください。
+
+## 関連プロジェクト
 
 - [Codex Bridge for Copilot Chat](https://github.com/grikomsn/openai-oauth-copilot-chat)
 - [Grok for GitHub Copilot Chat](https://github.com/grikomsn/grok-copilot-chat)
 - [Ollama Cloud for GitHub Copilot Chat](https://github.com/grikomsn/ollama-cloud-copilot-chat)
 - [Poolside for GitHub Copilot Chat](https://github.com/grikomsn/poolside-copilot-chat)
 
-Unofficial project; not affiliated with OpenCode, GitHub, or Microsoft. OpenCode account limits and charges still apply. Licensed under [MIT](LICENSE).
+非公式プロジェクトであり、OpenCode・GitHub・Microsoft とは提携していません。OpenCode アカウントの上限・料金が適用されます。[MIT](LICENSE) ライセンスで提供されています。
