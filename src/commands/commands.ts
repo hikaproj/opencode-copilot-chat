@@ -417,9 +417,9 @@ async function showUsage(provider: OpenCodeProvider, management = false): Promis
   else if (picked?.action === "help") await vscode.commands.executeCommand("opencodeCopilot.showHelp");
 }
 
-function toUsageQuickPickItem(row: UsageDisplayRow): UsageDisplayRow & UsageQuickPickItem {
+function toUsageQuickPickItem(row: UsageDisplayRow): UsageQuickPickItem {
   const icon = { tracked: "$(symbol-numeric)", request: "$(history)", empty: "$(circle-slash)" }[row.kind];
-  return { ...row, label: `${icon} ${row.label}`, description: row.description, detail: row.detail, alwaysShow: true };
+  return { label: `${icon} ${row.label}`, description: row.description, detail: row.detail, alwaysShow: true };
 }
 
 async function diagnostics(auth: OpenCodeAuth, providers: OpenCodeProviders, journal?: vscode.Memento): Promise<void> {

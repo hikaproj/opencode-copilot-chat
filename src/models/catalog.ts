@@ -214,8 +214,9 @@ function modelsFromConsoleProviders(
     const rawSources = provider.models ?? {};
     const merged: Record<string, ModelSource> = {};
     for (const [id, live] of Object.entries(rawSources)) {
-      if (UNSAFE_KEYS.has(id) || !isPlainObject(live)) continue;
-      const cached = metaProvider?.models?.[id] ?? metaProvider?.models?.[live.id ?? ""];
+      if (UNSAFE_KEYS.has(id) || !live || typeof live !== "object" || Array.isArray(live)) continue;
+      const liveId = typeof live.id === "string" ? live.id : "";
+      const cached = metaProvider?.models?.[id] ?? metaProvider?.models?.[liveId];
       merged[id] = cached ? mergeModelSources(cached, live, id) : live;
     }
     if (metaKey) {

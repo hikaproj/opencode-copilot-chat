@@ -68,7 +68,13 @@ jobs:
         if: steps.release.outputs.publish == 'true'
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: npx vsce publish --packagePath "opencode-bridge-for-copilot-chat-${{ steps.release.outputs.version }}.vsix" --skip-duplicate
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          if [ -z "$VSCE_PAT" ]; then
+            echo "VSCE_PAT is not configured; skipping Visual Studio Marketplace publish."
+            exit 0
+          fi
+          npx vsce publish --packagePath "opencode-bridge-for-copilot-chat-${VERSION}.vsix" --skip-duplicate
 
       - name: Create GitHub release
         if: steps.release.outputs.publish == 'true'
