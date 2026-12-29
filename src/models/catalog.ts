@@ -6,6 +6,7 @@ export interface OpenCodeModel {
   id: string;
   rawModelId: string;
   providerId: string;
+  providerName?: string;
   name: string;
   family: string;
   contextLength: number;
@@ -99,10 +100,11 @@ export class ModelCatalog {
       }
       const cached = this.cache.get<CachedCatalog>(cacheKey(mode, credential, freeOnly));
       if (cached && Date.now() - cached.updatedAt < CACHE_MAX_AGE_MS && Array.isArray(cached.models) && cached.models.length) {
-        this.current.set(mode, cached.models);
+        const normalized = cached.models.map(withProviderDisplayName);
+        this.current.set(mode, normalized);
         this.refreshedAt.set(mode, cached.updatedAt);
         this.scopes.set(mode, catalogScope(mode, credential, freeOnly));
-        return cached.models;
+        return normalized;
       }
       return this.list(mode);
     }
@@ -110,8 +112,13 @@ export class ModelCatalog {
 
   private async loadPublic(mode: OpenCodeMode, credential: Credential | undefined, freeOnly: boolean, signal?: AbortSignal): Promise<OpenCodeModel[]> {
     const providerId = mode === "go" ? "opencode-go" : "opencode";
-    const snapshot = await this.metadata.getOrRefresh();
-    const provider = snapshot.providers[providerId];
+    let metadataProviders: Readonly<Record<"opencode" | "opencode-go", ProviderSource | undefined>> | undefined;
+    try {
+      metadataProviders = (await this.metadata.getOrRefresh()).providers;
+    } catch {
+      // Model availability must not depend on models.dev reachability.
+    }
+    const provider = metadataProviders?.[providerId];
     const url = modelsUrlForMode(mode, credential?.server, Boolean(credential?.token));
     const headers: Record<string, string> = { Accept: "application/json" };
     if (credential?.token) headers.Authorization = `Bearer ${credential.token}`;
@@ -122,7 +129,7 @@ export class ModelCatalog {
     if (mode === "console" && credential?.token) {
       const consoleProviders = extractConsoleProviders(payload);
       if (consoleProviders) {
-        return modelsFromConsoleProviders(consoleProviders, snapshot.providers, freeOnly);
+        return modelsFromConsoleProviders(consoleProviders, metadataProviders, freeOnly);
       }
     }
     const liveModels = parseOpenAiModelList(mode, payload);
@@ -188,8 +195,8 @@ export function extractConsoleProviders(payload: unknown): Record<string, Provid
     candidate = payload.config.provider;
   } else if (isPlainObject(payload.provider)) {
     candidate = payload.provider;
-  } else if (Array.isArray(payload.data)) {
-    return undefined;
+  } else if (isPlainObject(payload.providers)) {
+    candidate = payload.providers;
   } else {
     candidate = payload;
   }
@@ -257,6 +264,67 @@ function credentialIsApiKey(credential: Credential | undefined): boolean {
   return !credential?.server;
 }
 
+const KNOWN_PROVIDER_LABELS: Readonly<Record<string, string>> = {
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+  deepseek: "DeepSeek",
+  xai: "xAI",
+  google: "Google",
+  gemini: "Gemini",
+  groq: "Groq",
+  openrouter: "OpenRouter",
+  mistral: "Mistral",
+  cohere: "Cohere",
+  azure: "Azure",
+  bedrock: "Bedrock",
+  vertex: "Vertex",
+  github: "GitHub",
+  ollama: "Ollama",
+  lmstudio: "LM Studio",
+  cerebras: "Cerebras",
+  fireworks: "Fireworks",
+  together: "Together",
+  moonshot: "Moonshot",
+  qwen: "Qwen",
+  zhipu: "Zhipu",
+  glm: "GLM",
+  minimax: "MiniMax",
+  kimi: "Kimi",
+};
+
+/** Formats a readable provider label from a provider ID and optional display name. */
+export function formatProviderLabel(providerId: string, providerName?: string): string {
+  const explicit = typeof providerName === "string" ? providerName.trim() : "";
+  if (explicit) return explicit;
+  const trimmed = providerId.trim();
+  if (trimmed === "opencode") return "OpenCode";
+  if (trimmed === "opencode-go") return "OpenCode Go";
+  const withoutConsolePrefix = trimmed.replace(/^console[-_]/i, "");
+  if (!withoutConsolePrefix) return trimmed || "OpenCode";
+  return withoutConsolePrefix
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((part) => KNOWN_PROVIDER_LABELS[part.toLowerCase()] ?? (part.charAt(0).toUpperCase() + part.slice(1)))
+    .join(" ");
+}
+
+/** Appends the provider label after a model display name without duplicating it. */
+export function formatModelDisplayName(baseName: string, providerId: string, providerName?: string): string {
+  const name = baseName.trim() || providerId.trim();
+  const label = formatProviderLabel(providerId, providerName);
+  if (!label) return name;
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (new RegExp(`[（(]\\s*${escaped}\\s*[)）]$`, "i").test(name)) return name;
+  return `${name} (${label})`;
+}
+
+function withProviderDisplayName(model: OpenCodeModel): OpenCodeModel {
+  const providerName = formatProviderLabel(model.providerId, model.providerName);
+  const name = formatModelDisplayName(model.name, model.providerId, providerName);
+  if (model.providerName === providerName && model.name === name) return model;
+  return { ...model, providerName, name };
+}
+
 export function modelsFromProvider(
   mode: OpenCodeMode,
   providerId: string,
@@ -264,6 +332,8 @@ export function modelsFromProvider(
   sources: Record<string, ModelSource>,
   freeOnly: boolean,
 ): OpenCodeModel[] {
+  const providerName = formatProviderLabel(providerId, provider.name);
+  const isCustomConsoleProvider = mode === "console" && providerId !== "opencode" && providerId !== "opencode-go";
   return Object.entries(sources).flatMap(([rawId, source]) => {
     if (source.status === "deprecated" || source.disabled === true) return [];
     if (isInternalTestModel(rawId)) return [];
@@ -274,21 +344,35 @@ export function modelsFromProvider(
     const maxOutputTokens = positive(source.limit?.output, Math.min(contextLength, 8192));
     const modelId = source.id ?? rawId;
     const cost = completeCost(source.cost);
+    const explicitToolCall = typeof source.tool_call === "boolean"
+      ? source.tool_call
+      : typeof source.capabilities?.toolcall === "boolean"
+        ? source.capabilities.toolcall
+        : undefined;
+    const reasoning = typeof source.reasoning === "boolean"
+      ? source.reasoning
+      : source.capabilities?.reasoning === true;
+    const imageInput = Array.isArray(source.modalities?.input)
+      ? source.modalities.input.includes("image")
+      : typeof source.capabilities?.input?.image === "boolean"
+        ? source.capabilities.input.image
+        : source.attachment === true || source.capabilities?.attachment === true;
     return [{
       id: rawId,
       rawModelId: modelId,
       providerId,
-      name: source.name ?? rawId,
+      providerName,
+      name: formatModelDisplayName(source.name ?? rawId, providerId, providerName),
       family: source.family ?? familyOf(rawId),
       contextLength,
       maxOutputTokens,
-      reasoning: source.reasoning === true,
+      reasoning,
       ...(Array.isArray(source.reasoning_options) ? { reasoningOptions: source.reasoning_options } : {}),
       ...(source.limit?.input ? { maxInputTokens: positive(source.limit.input, contextLength) } : {}),
-      imageInput: Array.isArray(source.modalities?.input)
-        ? source.modalities.input.includes("image")
-        : source.attachment === true,
-      toolCalling: source.tool_call === true,
+      imageInput,
+      // Custom Console providers lack models.dev metadata enrichment; default
+      // omitted tool_call to true so VS Code's Local Agent picker does not hide them.
+      toolCalling: explicitToolCall ?? isCustomConsoleProvider,
       endpoint: resolveEndpointKind(modelId, mode, packageName),
       baseUrl,
       ...(cost ? { cost } : {}),
@@ -331,6 +415,18 @@ function mergeModelSources(cached: ModelSource | undefined, live: ModelSource, i
     id: live.id ?? cached?.id ?? id,
     limit: { ...(cached?.limit ?? {}), ...(live.limit ?? {}) },
     modalities: { ...(cached?.modalities ?? {}), ...(live.modalities ?? {}) },
+    capabilities: (cached?.capabilities || live.capabilities)
+      ? {
+          ...(cached?.capabilities ?? {}),
+          ...(live.capabilities ?? {}),
+          ...((cached?.capabilities?.input || live.capabilities?.input)
+            ? { input: { ...(cached?.capabilities?.input ?? {}), ...(live.capabilities?.input ?? {}) } }
+            : {}),
+          ...((cached?.capabilities?.output || live.capabilities?.output)
+            ? { output: { ...(cached?.capabilities?.output ?? {}), ...(live.capabilities?.output ?? {}) } }
+            : {}),
+        }
+      : undefined,
     provider: { ...(cached?.provider ?? {}), ...(live.provider ?? {}) },
     cost: { ...(cached?.cost ?? {}), ...(live.cost ?? {}) },
     options: { ...(cached?.options ?? {}), ...(live.options ?? {}) },
@@ -347,11 +443,13 @@ function memoryCache(): CatalogCache {
 
 export function fallbackModels(mode: OpenCodeMode): OpenCodeModel[] {
   if (mode === "console") return [];
+  const providerId = mode === "go" ? "opencode-go" : "opencode";
+  const providerName = formatProviderLabel(providerId);
   const ids = mode === "go"
     ? [["kimi-k3.1-pro", "Kimi K3.1 Pro", 1048576], ["deepseek-v4.1-flash", "DeepSeek V4.1 Flash", 1000000], ["minimax-m3", "MiniMax-M3", 1000000], ["qwen3.7-plus", "Qwen3.7 Plus", 1000000], ["glm-5.3", "GLM-5.3", 1000000], ["kimi-k3", "Kimi K3", 1048576]]
     : [["deepseek-v4.1-flash-free", "DeepSeek V4.1 Flash Free", 200000], ["nemotron-3.5-super-vl-free", "Nemotron 3.5 Super VL Free", 1000000], ["big-pickle", "Big Pickle", 200000], ["kimi-k2.5", "Kimi K2.5", 262144]];
   return ids.map(([id, name, context]) => ({
-    id: String(id), rawModelId: String(id), providerId: mode === "go" ? "opencode-go" : "opencode", name: String(name), family: familyOf(String(id)), contextLength: Number(context), maxOutputTokens: Math.min(Number(context), 32768), reasoning: true, imageInput: false, toolCalling: true, endpoint: resolveEndpointKind(String(id), mode), baseUrl: apiBaseForMode(mode),
+    id: String(id), rawModelId: String(id), providerId, providerName, name: formatModelDisplayName(String(name), providerId, providerName), family: familyOf(String(id)), contextLength: Number(context), maxOutputTokens: Math.min(Number(context), 32768), reasoning: true, imageInput: false, toolCalling: true, endpoint: resolveEndpointKind(String(id), mode), baseUrl: apiBaseForMode(mode),
   }));
 }
 

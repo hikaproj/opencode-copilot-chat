@@ -12,6 +12,14 @@ export interface ReasoningOptionSource {
   max?: number;
 }
 
+export interface ModelCapabilitiesSource {
+  toolcall?: boolean;
+  reasoning?: boolean;
+  attachment?: boolean;
+  input?: { text?: boolean; image?: boolean; audio?: boolean; video?: boolean; pdf?: boolean };
+  output?: { text?: boolean; image?: boolean; audio?: boolean; video?: boolean; pdf?: boolean };
+}
+
 export interface ModelSource {
   id?: string;
   name?: string;
@@ -22,6 +30,7 @@ export interface ModelSource {
   tool_call?: boolean;
   attachment?: boolean;
   modalities?: { input?: string[] };
+  capabilities?: ModelCapabilitiesSource;
   status?: string;
   disabled?: boolean;
   cost?: Partial<ModelCost> & { cache_read?: number };

@@ -124,7 +124,7 @@ export function buildModelDetailMarkdown(
     `# ${model.name}`,
     "",
     `- **モデル ID**: \`${model.id}\`（実 ID: \`${model.rawModelId}\`）`,
-    `- **ゲートウェイ / プロバイダー**: OpenCode ${mode === "go" ? "Go" : "Console"} / \`${model.providerId}\``,
+    `- **ゲートウェイ / プロバイダー**: OpenCode ${mode === "go" ? "Go" : "Console"} / ${model.providerName ? `${model.providerName} (\`${model.providerId}\`)` : `\`${model.providerId}\``}`,
     `- **ファミリー**: \`${model.family}\``,
     `- **プロトコル**: \`${model.endpoint}\``,
     `- **ベース URL**: \`${model.baseUrl}\``,
@@ -177,7 +177,7 @@ export async function manageModelVisibility(providers: ProviderMap): Promise<voi
   const entries = collectModels(providers);
   const allIds = new Map<string, string>();
   for (const { mode, model } of entries) {
-    allIds.set(model.id, `${model.name} (${mode === "go" ? "Go" : "Console"} · ${model.providerId})`);
+    allIds.set(model.id, `${model.name} · ${mode === "go" ? "Go" : "Console"} · ${model.providerId}`);
   }
   for (const id of current) {
     if (!allIds.has(id)) allIds.set(id, "（現在キャッシュ外のモデル ID）");

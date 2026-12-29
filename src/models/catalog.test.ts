@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { catalogScope, fallbackModels, ModelCatalog, modelsFromProvider } from "./catalog";
+import { catalogScope, extractConsoleProviders, fallbackModels, formatModelDisplayName, formatProviderLabel, ModelCatalog, modelsFromProvider } from "./catalog";
 import { endpointUrl } from "../transport/protocol";
 
 test("routes Go Gemini discovery with fresh, missing, or unavailable metadata", async () => {
@@ -67,7 +67,7 @@ test("uses authenticated live models and enriches fields from models.dev", async
   const models = await catalog.refresh("console", { mode: "console", token: "token", origin: "key" }, false);
   assert.deepEqual(models.map((model) => model.id), ["live"]);
   assert.deepEqual({ name: models[0].name, context: models[0].contextLength, output: models[0].maxOutputTokens, tools: models[0].toolCalling }, {
-    name: "Live Name",
+    name: "Live Name (OpenCode)",
     context: 1000,
     output: 75,
     tools: false,
@@ -90,7 +90,7 @@ test("uses the live public catalog without credentials and excludes stale metada
   });
   const models = await catalog.refresh("console", undefined, false);
   assert.deepEqual(models.map((model) => model.id), ["current"]);
-  assert.equal(models[0].name, "Current");
+  assert.equal(models[0].name, "Current (OpenCode)");
   assert.equal(authorization, null);
   assert.equal(discoveryUrl, "https://opencode.ai/inference/v1/models");
 });
@@ -105,7 +105,7 @@ test("enriches discovery-only Go models with supplemental metadata", async () =>
   assert.deepEqual(models.map((model) => model.id), ["hy3-preview", "hy3"]);
   const preview = models.find((model) => model.id === "hy3-preview");
   assert.deepEqual({ name: preview?.name, family: preview?.family, context: preview?.contextLength, reasoning: preview?.reasoning, tools: preview?.toolCalling }, {
-    name: "Hy3 preview",
+    name: "Hy3 preview (OpenCode Go)",
     family: "Hy",
     context: 256_000,
     reasoning: true,
@@ -123,7 +123,7 @@ test("enriches discovery-only Go models with mirrored supplemental metadata", as
   assert.deepEqual(models.map((model) => model.id), ["deepseek-flash"]);
   const flash = models[0];
   assert.deepEqual({ name: flash.name, family: flash.family, context: flash.contextLength, output: flash.maxOutputTokens, image: flash.imageInput, reasoning: flash.reasoning, tools: flash.toolCalling, cost: flash.cost, endpoint: flash.endpoint }, {
-    name: "DeepSeek V4.1 Flash",
+    name: "DeepSeek V4.1 Flash (OpenCode Go)",
     family: "deepseek-flash",
     context: 1_000_000,
     output: 384_000,
@@ -144,7 +144,7 @@ test("enriches discovery-only Go models mirrored from Console canonicals", async
   const byId = new Map(models.map((model) => [model.id, model]));
   const kimi = byId.get("kimi-k2.6");
   assert.deepEqual({ name: kimi?.name, family: kimi?.family, context: kimi?.contextLength, image: kimi?.imageInput, reasoning: kimi?.reasoning, effort: kimi?.reasoningOptions?.[0]?.type, cost: kimi?.cost, endpoint: kimi?.endpoint }, {
-    name: "Kimi K2.6",
+    name: "Kimi K2.6 (OpenCode Go)",
     family: "kimi",
     context: 262_144,
     image: true,
@@ -154,10 +154,10 @@ test("enriches discovery-only Go models mirrored from Console canonicals", async
     endpoint: "chat-completions",
   });
   const grok = byId.get("grok-4.6");
-  assert.deepEqual({ name: grok?.name, context: grok?.contextLength, endpoint: grok?.endpoint }, { name: "Grok 4.6", context: 500_000, endpoint: "responses" });
+  assert.deepEqual({ name: grok?.name, context: grok?.contextLength, endpoint: grok?.endpoint }, { name: "Grok 4.6 (OpenCode Go)", context: 500_000, endpoint: "responses" });
   const qwen = byId.get("qwen3.6-plus");
   assert.deepEqual({ name: qwen?.name, endpoint: qwen?.endpoint, effort: qwen?.reasoningOptions?.[0]?.type, budget: qwen?.reasoningOptions?.[1]?.type, budgetMax: qwen?.reasoningOptions?.[1]?.max }, {
-    name: "Qwen3.6 Plus",
+    name: "Qwen3.6 Plus (OpenCode Go)",
     endpoint: "messages",
     effort: "toggle",
     budget: "budget_tokens",
@@ -166,7 +166,7 @@ test("enriches discovery-only Go models mirrored from Console canonicals", async
   // No canonical entry exists yet, so nothing is guessed and the model keeps
   // discovery defaults.
   const unmirrored = byId.get("qwen3.7-max");
-  assert.equal(unmirrored?.name, "qwen3.7-max");
+  assert.equal(unmirrored?.name, "qwen3.7-max (OpenCode Go)");
   assert.equal(unmirrored?.contextLength, 32_768);
 });
 
@@ -178,7 +178,7 @@ test("hides a live alias id when its canonical model is also discovered", async 
     } } }));
   const models = await catalog.refresh("go", { mode: "go", token: "token", origin: "key" }, false);
   assert.deepEqual(models.map((model) => model.id), ["deepseek-v4.1-flash"]);
-  assert.equal(models[0].name, "DeepSeek V4.1 Flash");
+  assert.equal(models[0].name, "DeepSeek V4.1 Flash (OpenCode Go)");
 });
 
 test("restores a recent authenticated catalog cache when refresh fails", async () => {
@@ -230,6 +230,8 @@ test("loads Console API-key models from /console/api/v1/models including custom 
   assert.deepEqual(models.map((model) => model.id), ["free", "gpt-5"]);
   const custom = models.find((model) => model.id === "gpt-5");
   assert.equal(custom?.providerId, "console-openai");
+  assert.equal(custom?.providerName, "OpenAI Connection");
+  assert.equal(custom?.name, "GPT-5 (OpenAI Connection)");
   assert.equal(custom?.baseUrl, "https://console-proxy.example.test/openai/v1");
 });
 
@@ -319,5 +321,62 @@ test("bundled fallback catalog uses currently served Go ids", () => {
   const go = fallbackModels("go").map((model) => model.id);
   assert.deepEqual(go, ["kimi-k3.1-pro", "deepseek-v4.1-flash", "minimax-m3", "qwen3.7-plus", "glm-5.3", "kimi-k3"]);
   assert.equal(go.includes("kimi-k2.6"), false);
+  assert.equal(fallbackModels("go")[0].name, "Kimi K3.1 Pro (OpenCode Go)");
   assert.deepEqual(fallbackModels("console"), []);
+});
+
+test("formats provider labels and appends them without duplication", () => {
+  assert.equal(formatProviderLabel("opencode"), "OpenCode");
+  assert.equal(formatProviderLabel("opencode-go"), "OpenCode Go");
+  assert.equal(formatProviderLabel("console-openai"), "OpenAI");
+  assert.equal(formatProviderLabel("console-my-custom", "My Provider"), "My Provider");
+  assert.equal(formatModelDisplayName("GPT-5", "console-openai", "OpenAI Connection"), "GPT-5 (OpenAI Connection)");
+  assert.equal(formatModelDisplayName("GPT-5 (OpenAI)", "console-openai"), "GPT-5 (OpenAI)");
+});
+
+test("defaults omitted tool_call to true for custom Console providers and reads capabilities", () => {
+  const models = modelsFromProvider("console", "console-openai", { name: "OpenAI Connection" }, {
+    omitted: { id: "omitted", name: "Omitted" },
+    explicitFalse: { id: "explicitFalse", name: "No Tools", tool_call: false },
+    capTrue: { id: "capTrue", name: "Cap Model", capabilities: { toolcall: true, reasoning: true, input: { image: true } } },
+  }, false);
+  const byId = new Map(models.map((model) => [model.id, model]));
+  assert.equal(byId.get("omitted")?.toolCalling, true);
+  assert.equal(byId.get("explicitFalse")?.toolCalling, false);
+  assert.equal(byId.get("capTrue")?.toolCalling, true);
+  assert.equal(byId.get("capTrue")?.reasoning, true);
+  assert.equal(byId.get("capTrue")?.imageInput, true);
+});
+
+test("extracts Console providers from providers envelope and mixed data payloads", () => {
+  assert.ok(extractConsoleProviders({
+    providers: {
+      opencode: { models: { free: { id: "free" } } },
+      "console-anthropic": { models: { claude: { id: "claude" } } },
+    },
+  }));
+  const mixed = extractConsoleProviders({
+    data: [{ id: "free" }],
+    opencode: { models: { free: { id: "free" } } },
+    "console-openai": { models: { "gpt-5": { id: "gpt-5" } } },
+  });
+  assert.deepEqual(Object.keys(mixed ?? {}), ["opencode", "console-openai"]);
+  assert.equal(extractConsoleProviders({ data: [{ id: "only-openai-list" }] }), undefined);
+});
+
+test("keeps custom Console models available via API key when models.dev fails", async () => {
+  const catalog = new ModelCatalog(async (input) => {
+    const url = String(input);
+    if (url.includes("/console/api/v1/models")) {
+      return Response.json({
+        opencode: { models: { free: { id: "free", name: "Free", cost: { input: 0, output: 0 } } } },
+        "console-openai": { name: "OpenAI Connection", models: { "gpt-5": { id: "gpt-5", name: "GPT-5" } } },
+      });
+    }
+    return new Response("unavailable", { status: 503 });
+  });
+  const models = await catalog.refresh("console", { mode: "console", token: "oc_sk_test", origin: "key" }, true);
+  assert.deepEqual(models.map((model) => model.id), ["free", "gpt-5"]);
+  assert.equal(models.find((model) => model.id === "gpt-5")?.toolCalling, true);
+  assert.equal(models.find((model) => model.id === "gpt-5")?.name, "GPT-5 (OpenAI Connection)");
 });
