@@ -53,6 +53,7 @@ test("declares native API-key and Console-profile provider entries", () => {
     "opencodeCopilot.exportUsageReport",
     "opencodeCopilot.resetUsage",
     "opencodeCopilot.clearCache",
+    "opencodeCopilot.resetAutoCooldowns",
     "opencodeCopilot.explainLastError",
     "opencodeCopilot.openSettings",
   ]) {

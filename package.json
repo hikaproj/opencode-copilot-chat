@@ -122,6 +122,10 @@
         "title": "OpenCode: モデルキャッシュを削除して更新"
       },
       {
+        "command": "opencodeCopilot.resetAutoCooldowns",
+        "title": "OpenCode: Auto の一時除外（クールダウン）を解除"
+      },
+      {
         "command": "opencodeCopilot.explainLastError",
         "title": "OpenCode: 直近エラーの詳細・翻訳を表示"
       },
@@ -451,6 +455,30 @@
           "default": 150,
           "minimum": 1,
           "description": "料金試算および使用量レポートで日本円換算を表示する際に使用する為替レート目安（1 USD あたりの円）です。"
+        },
+        "opencode.autoModels": {
+          "type": "boolean",
+          "default": true,
+          "description": "モデル選択画面の先頭に「Auto (全モデル)」およびプロバイダーごとの「Auto (<プロバイダー名>)」を追加します。レート制限や一時障害時に自動で別モデルへ切り替えます。"
+        },
+        "opencode.autoMaxFailovers": {
+          "type": "number",
+          "default": 6,
+          "minimum": 1,
+          "maximum": 15,
+          "description": "Auto モードでレート制限や障害時に自動切り替えを試みる最大モデル数です。"
+        },
+        "opencode.autoCooldownSeconds": {
+          "type": "number",
+          "default": 60,
+          "minimum": 10,
+          "maximum": 1800,
+          "description": "レート制限（429）等のエラーが起きたモデルを Auto 選択から一時除外する待機時間（秒）です（Retry-After ヘッダーがある場合はそちらを優先）。"
+        },
+        "opencode.autoNotifySwitch": {
+          "type": "boolean",
+          "default": true,
+          "description": "Auto モードでモデルを選択・自動切り替えした際にステータスバーへ通知を表示します。"
         }
       }
     },

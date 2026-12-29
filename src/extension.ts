@@ -76,7 +76,8 @@ export function activate(context: vscode.ExtensionContext): void {
         || event.affectsConfiguration("opencode.maxOutputTokens")
         || event.affectsConfiguration("opencode.catalogCacheMinutes")
         || event.affectsConfiguration("opencode.favoriteModels")
-        || event.affectsConfiguration("opencode.hiddenModels")) {
+        || event.affectsConfiguration("opencode.hiddenModels")
+        || event.affectsConfiguration("opencode.autoModels")) {
         for (const provider of Object.values(providers)) provider.fireDidChange();
       }
       if (event.affectsConfiguration("opencode.statusBarFormat") || event.affectsConfiguration("opencode.jpyPerUsd")) {

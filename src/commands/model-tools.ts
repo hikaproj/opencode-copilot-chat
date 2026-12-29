@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { isAutoModelId } from "../models/auto";
 import type { OpenCodeModel } from "../models/catalog";
 import { normalizeModelIdList, THINKING_PRESETS, toggleModelIdInList } from "../models/preferences";
 import { openCodeModelCost } from "../models/pricing";
@@ -17,6 +18,7 @@ function collectModels(providers: ProviderMap): ModelEntry[] {
   const entries: ModelEntry[] = [];
   for (const mode of ["console", "go"] as const) {
     for (const model of providers[mode].getCachedModels()) {
+      if (isAutoModelId(model.id)) continue;
       entries.push({ mode, model });
     }
   }

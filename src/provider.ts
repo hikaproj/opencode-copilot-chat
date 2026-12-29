@@ -9,6 +9,7 @@ import { stringifyWellFormedJson } from "./kit/unicode";
 import { DEFAULT_CONSOLE_PROFILE, normalizeConsoleProfile, OpenCodeAuth, type Credential } from "./auth/auth";
 import { responseError, withBilingualErrorTranslation } from "./errors";
 import { LastErrorStore } from "./error-translation";
+import { AutoCooldownTracker, buildAutoModels, classifyFailoverError, isAutoModelId, parseAutoTarget, rankAutoCandidates, type AutoCooldownEntry } from "./models/auto";
 import { catalogScope, ModelCatalog, type OpenCodeModel } from "./models/catalog";
 import { advertisedModelLimits, requestOutputLimit } from "./models/limits";
 import { modelConfigurationSchema, requestModelConfiguration, resolveThinkingSelection, thinkingFamilyForModel, type ReasoningEffort } from "./models/options";
@@ -46,6 +47,7 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
   private readonly credentials = new Map<string, Credential>();
   private readonly keyEntries = new NativeKeyEntries();
   private readonly usageByScope = new Map<string, OpenCodeUsageSnapshot>();
+  private readonly autoCooldowns = new AutoCooldownTracker();
   private activeCredentialId = `profile-${DEFAULT_CONSOLE_PROFILE}`;
   private lastUsedCredentialId = `profile-${DEFAULT_CONSOLE_PROFILE}`;
   private activeProfile: string;
@@ -112,7 +114,18 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
   /** Drops in-memory catalogs so the next refresh/lookup re-fetches live data. */
   clearCatalogCaches(): void {
     this.catalogs.clear();
+    this.autoCooldowns.clearAll();
     this.changeEmitter.fire();
+  }
+
+  /** Clears temporary rate-limit/error cooldowns used by Auto model routing. */
+  clearAutoCooldowns(): number {
+    return this.autoCooldowns.clearAll();
+  }
+
+  /** Lists currently active Auto model cooldowns for diagnostics. */
+  getAutoCooldowns(): AutoCooldownEntry[] {
+    return this.autoCooldowns.listActive();
   }
 
   async refreshModels(): Promise<readonly OpenCodeModel[]> {
@@ -166,8 +179,12 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
     const config = vscode.workspace.getConfiguration("opencode");
     const favorites = normalizeModelIdList(config.get("favoriteModels", []));
     const hidden = normalizeModelIdList(config.get("hiddenModels", []));
-    const models = applyModelVisibilityAndFavorites(catalog.list(mode), favorites, hidden);
-    await this.recordJournalEntry(credentialId, credential, { profile, label, modelCount: models.length });
+    const visibleModels = applyModelVisibilityAndFavorites(catalog.list(mode), favorites, hidden);
+    const autoEnabled = config.get<boolean>("autoModels", true);
+    const models = autoEnabled
+      ? [...buildAutoModels(visibleModels, mode), ...visibleModels]
+      : visibleModels;
+    await this.recordJournalEntry(credentialId, credential, { profile, label, modelCount: visibleModels.length });
     this.lastUsedCredentialId = credentialRef;
     return models.map((model) => this.toInformation(model, mode, credentialId, origin, profile, credentialRef));
   }
@@ -189,8 +206,142 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
     if (!credential) throw new Error("この OpenCode プロバイダーエントリの認証情報が利用できません。「言語モデルの管理」で更新してください。");
     if (information.origin !== "key") this.credentials.set(information.credentialRef, credential);
     const catalog = this.catalogFor(information.credentialRef);
+    const autoTarget = parseAutoTarget(information.catalogId);
+    if (autoTarget) {
+      await this.provideAutoResponse(information, autoTarget, catalog, credential, messages, options, progress, token);
+      return;
+    }
     const model = catalog.get(mode, information.catalogId) ?? catalog.list(mode).find((item) => item.rawModelId === information.rawModelId);
     if (!model) throw new Error(`OpenCode モデルは現在利用できません: ${information.rawModelId}`);
+    const sawOutput = { value: false };
+    await this.executeModelRequest(
+      information,
+      model,
+      credential,
+      messages,
+      options,
+      progress,
+      token,
+      sawOutput,
+      true,
+    );
+  }
+
+  private async provideAutoResponse(
+    information: OpenCodeModelInformation,
+    target: { readonly kind: "all" } | { readonly kind: "provider"; readonly providerId: string },
+    catalog: ModelCatalog,
+    initialCredential: Credential,
+    messages: readonly vscode.LanguageModelChatRequestMessage[],
+    options: vscode.ProvideLanguageModelChatResponseOptions,
+    progress: vscode.Progress<vscode.LanguageModelResponsePart2>,
+    token: vscode.CancellationToken,
+  ): Promise<void> {
+    const mode = information.mode;
+    const config = vscode.workspace.getConfiguration("opencode");
+    const favorites = normalizeModelIdList(config.get("favoriteModels", []));
+    const hidden = normalizeModelIdList(config.get("hiddenModels", []));
+    const maxSwitches = Math.max(1, Math.min(15, config.get<number>("autoMaxFailovers", 6)));
+    const cooldownMs = Math.max(10, Math.min(1800, config.get<number>("autoCooldownSeconds", 60))) * 1000;
+    const notifySwitch = config.get<boolean>("autoNotifySwitch", true);
+
+    const allReal = catalog.list(mode).filter((item) => !isAutoModelId(item.id));
+    const scoped = target.kind === "provider"
+      ? allReal.filter((item) => item.providerId === target.providerId)
+      : allReal;
+    const visible = applyModelVisibilityAndFavorites(scoped, favorites, hidden);
+    const basePool = visible.length ? visible : scoped;
+    if (!basePool.length) {
+      throw new Error(target.kind === "provider"
+        ? `Auto (${target.providerId}) に利用可能なモデルがありません`
+        : "Auto (全モデル) に利用可能なモデルがありません");
+    }
+
+    const needsImages = messagesHaveImages(messages);
+    const needsTools = (options.tools?.length ?? 0) > 0;
+    const estimatedInputTokens = estimateInputTokens(messages, options.tools);
+    const cooldownKeyFor = (candidate: OpenCodeModel): string => `${information.credentialRef}:${candidate.id}`;
+    const ranked = rankAutoCandidates(
+      basePool,
+      { needsImages, needsTools, estimatedInputTokens, favoriteIds: favorites },
+      this.autoCooldowns,
+      cooldownKeyFor,
+    );
+    const attempts = ranked.slice(0, maxSwitches);
+    const tried: string[] = [];
+    let credential = initialCredential;
+    let lastError: unknown;
+    let lastReason = "";
+
+    for (let index = 0; index < attempts.length; index += 1) {
+      if (token.isCancellationRequested) return;
+      const candidate = attempts[index];
+      const key = cooldownKeyFor(candidate);
+      tried.push(candidate.name);
+      this.output.appendLine(`[auto] target=${information.catalogId} try=${index + 1}/${attempts.length} model=${candidate.id}`);
+      if (notifySwitch) {
+        const notice = index === 0
+          ? `OpenCode Auto: ${candidate.name} を使用中`
+          : `OpenCode Auto: ${lastReason} → ${candidate.name} に切り替えました`;
+        vscode.window.setStatusBarMessage(notice, 5000);
+      }
+      const sawOutput = { value: false };
+      try {
+        credential = await this.executeModelRequest(
+          information,
+          candidate,
+          credential,
+          messages,
+          options,
+          progress,
+          token,
+          sawOutput,
+          false,
+        );
+        this.autoCooldowns.clear(key);
+        return;
+      } catch (error) {
+        if (token.isCancellationRequested) return;
+        if (sawOutput.value) {
+          const translated = withBilingualErrorTranslation(withContextOverflowHint(error));
+          this.lastErrors?.record(mode, translated, candidate.rawModelId);
+          throw translated;
+        }
+        const decision = classifyFailoverError(error, cooldownMs);
+        lastError = error;
+        lastReason = decision.label;
+        if (!decision.shouldFailover) {
+          const translated = withBilingualErrorTranslation(withContextOverflowHint(error));
+          this.lastErrors?.record(mode, translated, candidate.rawModelId);
+          throw translated;
+        }
+        if (decision.cooldownMs > 0) {
+          this.autoCooldowns.markFailure(key, decision.cooldownMs, decision.label);
+        }
+        this.output.appendLine(`[auto] failover from=${candidate.id} reason=${decision.label} cooldownMs=${decision.cooldownMs}`);
+      }
+    }
+
+    const baseMessage = lastError instanceof Error ? lastError.message : String(lastError ?? "no available models");
+    const summary = new Error(`Auto モードで利用可能な全候補モデル（${tried.join(" → ")}）が失敗しました（直近: ${lastReason || "不明"}）: ${baseMessage}`);
+    const translated = withBilingualErrorTranslation(withContextOverflowHint(summary));
+    this.lastErrors?.record(mode, translated, information.catalogId);
+    throw translated;
+  }
+
+  private async executeModelRequest(
+    information: OpenCodeModelInformation,
+    model: OpenCodeModel,
+    initialCredential: Credential,
+    messages: readonly vscode.LanguageModelChatRequestMessage[],
+    options: vscode.ProvideLanguageModelChatResponseOptions,
+    progress: vscode.Progress<vscode.LanguageModelResponsePart2>,
+    token: vscode.CancellationToken,
+    sawOutputRef: { value: boolean },
+    wrapErrors: boolean,
+  ): Promise<Credential> {
+    const mode = information.mode;
+    let credential = initialCredential;
     const contextCap = resolveContextCap(resolveContextSize(requestModelConfiguration(options)), advertisedModelLimits(model).maxInputTokens);
     const converted = model.endpoint === "responses"
       ? []
@@ -213,7 +364,6 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
     // One deadline spans auth refreshes and retries, so retries never extend the total budget.
     const deadline = new RequestDeadline({ totalMs: timeoutSeconds * 1000, idleMs: idleSeconds * 1000, cancellation: token });
     const sessionId = sessionIdFrom(messages, model.rawModelId);
-    let sawOutput = false;
     let requestBody = mergeRequestBody(model.body, body);
     let authRefreshed = false;
     let parameterRetries = 0;
@@ -241,8 +391,9 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
           }
           if (response.status === 401 && information.origin !== "key" && !authRefreshed) {
             authRefreshed = true;
-            credential = await this.auth.getCredential(mode, true, information.profile ?? DEFAULT_CONSOLE_PROFILE);
-            if (!credential) throw new Error("OpenCode の認証情報の有効期限が切れました。再度サインインしてください");
+            const refreshed = await this.auth.getCredential(mode, true, information.profile ?? DEFAULT_CONSOLE_PROFILE);
+            if (!refreshed) throw new Error("OpenCode の認証情報の有効期限が切れました。再度サインインしてください");
+            credential = refreshed;
             this.credentials.set(information.credentialRef, credential);
             continue;
           }
@@ -269,7 +420,7 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
           const parser = new OpenCodeStreamParser(model.endpoint);
           const reporter = new StreamResponseReporter(progress, model.rawModelId, vscode, requestId, (name) => originalToolName(name, options.tools));
           const report = (event: ReturnType<typeof parser.finish>[number]): void => {
-            sawOutput ||= Boolean(event.text || event.reasoning || event.toolCalls?.length);
+            sawOutputRef.value ||= Boolean(event.text || event.reasoning || event.toolCalls?.length);
             const usage = reporter.report(event);
             if (usage) this.setUsage(usage, information.credentialRef);
           };
@@ -277,26 +428,28 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
             const completed = await readTextStream(response.body, (text) => {
               for (const event of parser.push(text)) report(event);
             }, { deadline, isCancelled: () => token.isCancellationRequested });
-            if (!completed) return;
+            if (!completed) return credential;
             for (const event of parser.finish()) report(event);
             validateStreamCompletion(model.rawModelId, parser.finishReason);
           } finally {
             if (!token.isCancellationRequested) reporter.finish();
           }
-          if (!sawOutput) throw new Error(`OpenCode から応答内容が返されませんでした (${model.rawModelId})`);
+          if (!sawOutputRef.value) throw new Error(`OpenCode から応答内容が返されませんでした (${model.rawModelId})`);
           if (!parser.completed) this.output.appendLine(`[response] model=${model.rawModelId} delivered content without a terminal stream event`);
           if (config.get<boolean>("debugLogging", false)) this.output.appendLine(`[response] mode=${mode} model=${model.rawModelId} completed=true`);
-          return;
+          return credential;
         }
       }
     } catch (error) {
       const timeout = deadline.timeoutError(`OpenCode のリクエスト (${model.rawModelId})`);
       if (timeout) {
+        if (!wrapErrors) throw timeout;
         const translated = withBilingualErrorTranslation(timeout, 408);
         this.lastErrors?.record(mode, translated, model.rawModelId, 408);
         throw translated;
       }
-      if (token.isCancellationRequested) return;
+      if (token.isCancellationRequested) return credential;
+      if (!wrapErrors) throw error;
       const hinted = withContextOverflowHint(error);
       const translated = withBilingualErrorTranslation(hinted);
       this.lastErrors?.record(mode, translated, model.rawModelId);
@@ -469,6 +622,15 @@ function estimateInputTokens(messages: readonly vscode.LanguageModelChatRequestM
   return Math.ceil(characters / 4) + images * 1_024;
 }
 
+
+function messagesHaveImages(messages: readonly vscode.LanguageModelChatRequestMessage[]): boolean {
+  for (const message of messages) {
+    for (const part of message.content) {
+      if (part instanceof vscode.LanguageModelDataPart && part.mimeType.startsWith("image/")) return true;
+    }
+  }
+  return false;
+}
 
 function sessionIdFrom(messages: readonly vscode.LanguageModelChatRequestMessage[], model: string): string {
   const text = `${model}:${messages.slice(0, 2).map((message) => message.content.map((part) => part instanceof vscode.LanguageModelTextPart ? part.value : "").join(" ")).join("|")}`;

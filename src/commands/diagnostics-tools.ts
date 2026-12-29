@@ -79,11 +79,21 @@ export async function runHealthCheck(auth: OpenCodeAuth, providers: ProviderMap,
         checks.push({ status: "warn", title: "models.dev メタデータキャッシュ", detail: "未キャッシュ", hint: "モデル一覧を更新すると自動取得されます。" });
       }
 
+      const activeCooldowns = [...providers.console.getAutoCooldowns(), ...providers.go.getAutoCooldowns()];
+      if (activeCooldowns.length) {
+        checks.push({
+          status: "warn",
+          title: "Auto 一時除外（クールダウン）中のモデル",
+          detail: `${activeCooldowns.length} 件`,
+          hint: "すぐに再試行したい場合は「OpenCode: Auto の一時除外（クールダウン）を解除」を実行してください。",
+        });
+      }
+
       const cfg = vscode.workspace.getConfiguration("opencode");
       checks.push({
         status: "ok",
         title: "主要設定",
-        detail: `defaultMode=${cfg.get("defaultMode", "console")}, freeOnly=${String(cfg.get("freeOnly", true))}, timeout=${cfg.get("requestTimeoutSeconds", 600)}s, idle=${cfg.get("streamIdleTimeoutSeconds", 120)}s`,
+        detail: `defaultMode=${cfg.get("defaultMode", "console")}, freeOnly=${String(cfg.get("freeOnly", true))}, autoModels=${String(cfg.get("autoModels", true))}, timeout=${cfg.get("requestTimeoutSeconds", 600)}s, idle=${cfg.get("streamIdleTimeoutSeconds", 120)}s`,
       });
       return checks;
     },
@@ -140,6 +150,15 @@ export async function clearCache(providers: ProviderMap, state: vscode.Memento):
   providers.console.clearCatalogCaches();
   providers.go.clearCatalogCaches();
   void vscode.window.showInformationMessage(`OpenCode のモデルキャッシュを削除しました（${keys.length} 件）。認証情報は保持されています。`);
+}
+
+export async function resetAutoCooldowns(providers: ProviderMap): Promise<void> {
+  const count = providers.console.clearAutoCooldowns() + providers.go.clearAutoCooldowns();
+  if (count > 0) {
+    void vscode.window.showInformationMessage(`Auto モードの一時除外（クールダウン）を解除しました（${count} 件）。`);
+  } else {
+    void vscode.window.showInformationMessage("現在、Auto モードで一時除外（クールダウン）中のモデルはありません。");
+  }
 }
 
 export async function explainLastError(lastErrors: LastErrorStore): Promise<void> {

@@ -9,7 +9,7 @@ import { OPENCODE_PROVIDER_DEFINITIONS } from "../provider/definitions";
 import { readJournal, reconcile, type StoredAccount } from "../provider-journal";
 import type { OpenCodeMode } from "../transport/protocol";
 import { formatUsageRows, type UsageDisplayRow } from "../usage/presentation";
-import { clearCache, explainLastError, exportUsageReport, openSettings, resetUsage, runHealthCheck } from "./diagnostics-tools";
+import { clearCache, explainLastError, exportUsageReport, openSettings, resetAutoCooldowns, resetUsage, runHealthCheck } from "./diagnostics-tools";
 import { showHelp } from "./help";
 import { browseModels, estimateCost, manageModelVisibility, setThinkingPreset } from "./model-tools";
 
@@ -46,6 +46,7 @@ export function registerCommands(
     vscode.commands.registerCommand("opencodeCopilot.exportUsageReport", () => exportUsageReport(providers)),
     vscode.commands.registerCommand("opencodeCopilot.resetUsage", () => resetUsage(providers)),
     vscode.commands.registerCommand("opencodeCopilot.clearCache", () => journal ? clearCache(providers, journal) : Promise.resolve()),
+    vscode.commands.registerCommand("opencodeCopilot.resetAutoCooldowns", () => resetAutoCooldowns(providers)),
     vscode.commands.registerCommand("opencodeCopilot.explainLastError", () => lastErrors ? explainLastError(lastErrors) : Promise.resolve()),
     vscode.commands.registerCommand("opencodeCopilot.openSettings", () => openSettings()),
   ];
@@ -85,6 +86,7 @@ async function manage(
         { label: "$(heart) ヘルスチェックを実行", action: "health" },
         { label: "$(graph) 使用量レポートを表示", action: "report" },
         { label: "$(warning) 直近エラーの詳細・翻訳を表示", action: "lastError" },
+        { label: "$(debug-restart) Auto の一時除外（クールダウン）を解除", action: "resetAutoCooldowns" },
         { label: "$(trash) モデルキャッシュを削除して更新", action: "clearCache" },
         { label: "$(gear) OpenCode の設定を開く", action: "settings" },
         { label: "$(output) OpenCode のログを表示", action: "logs" },
@@ -117,6 +119,7 @@ async function manage(
   else if (picked.action === "health") await runHealthCheck(auth, providers, journal);
   else if (picked.action === "report") await exportUsageReport(providers);
   else if (picked.action === "lastError" && lastErrors) await explainLastError(lastErrors);
+  else if (picked.action === "resetAutoCooldowns") await resetAutoCooldowns(providers);
   else if (picked.action === "clearCache" && journal) await clearCache(providers, journal);
   else if (picked.action === "settings") await openSettings();
   else if (picked.action === "usage") await showUsage(provider, true);
@@ -447,6 +450,7 @@ async function diagnostics(auth: OpenCodeAuth, providers: OpenCodeProviders, jou
       `- コマンド管理の認証情報: ${(await auth.hasCredential(mode === "console" ? activeConsole : DEFAULT_CONSOLE_PROFILE)) ? "あり" : "なし"}`,
       `- 登録済みモデル数: ${models.length}`,
       `- 管理対象エントリーの集計使用量: ${providers[mode].getManagementUsageSnapshot().tracked?.totalTokens ?? 0} トークン`,
+      `- Auto クールダウン中のモデル: ${providers[mode].getAutoCooldowns().length} 件`,
       "",
       ...models.map((model) => `- ${model.id}（最大入力 ${model.maxInputTokens} トークン）`),
       "",

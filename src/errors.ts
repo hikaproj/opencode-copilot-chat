@@ -1,6 +1,12 @@
 import { formatBilingualError } from "./error-translation";
+import { parseRetryAfterMs } from "./models/auto";
 
-export async function responseError(prefix: string, response: Response): Promise<Error> {
+export interface HttpResponseError extends Error {
+  readonly status?: number;
+  readonly retryAfterMs?: number;
+}
+
+export async function responseError(prefix: string, response: Response): Promise<HttpResponseError> {
   let detail = "";
   try {
     const payload = await response.clone().json() as { error?: unknown; message?: unknown };
@@ -10,7 +16,11 @@ export async function responseError(prefix: string, response: Response): Promise
   } catch {
     try { detail = (await response.clone().text()).slice(0, 300); } catch { /* keep the status */ }
   }
-  return new Error(`${prefix} (${response.status})${detail ? `: ${detail}` : ""}`);
+  const error = new Error(`${prefix} (${response.status})${detail ? `: ${detail}` : ""}`) as HttpResponseError & { status?: number; retryAfterMs?: number };
+  error.status = response.status;
+  const retryAfterMs = parseRetryAfterMs(response.headers?.get?.("retry-after"));
+  if (retryAfterMs !== undefined) error.retryAfterMs = retryAfterMs;
+  return error;
 }
 
 /**
