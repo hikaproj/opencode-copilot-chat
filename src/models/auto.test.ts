@@ -7,6 +7,7 @@ import {
   buildAutoModels,
   classifyFailoverError,
   isAutoModelId,
+  isFreeModel,
   parseAutoTarget,
   parseRetryAfterMs,
   rankAutoCandidates,
@@ -126,4 +127,40 @@ test("classifies failover errors accurately", () => {
 
   const overloaded = Object.assign(new Error("Service unavailable"), { status: 503 });
   assert.equal(classifyFailoverError(overloaded).shouldFailover, true);
+
+  const freeLimit = Object.assign(
+    new Error("Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going"),
+    { status: 429 },
+  );
+  const freeDecision = classifyFailoverError(freeLimit, 60_000);
+  assert.equal(freeDecision.shouldFailover, true);
+  assert.equal(freeDecision.scope, "model");
+  assert.equal(freeDecision.label, "無料利用枠の上限 (429)");
+
+  const modelUnavailable400 = Object.assign(
+    new Error("OpenCode のリクエストに失敗しました (deep-research-max-preview-04-2026) (400): Upstream request failed: Model is unavailable."),
+    { status: 400 },
+  );
+  const unavailableDecision = classifyFailoverError(modelUnavailable400, 60_000);
+  assert.equal(unavailableDecision.shouldFailover, true);
+  assert.equal(unavailableDecision.label, "モデル利用不可 (400)");
+});
+
+test("interleaves non-favorite candidates across providers so Auto avoids exhausting one provider", () => {
+  const models = [
+    makeModel({ id: "oc-1", providerId: "opencode", name: "OC 1" }),
+    makeModel({ id: "oc-2", providerId: "opencode", name: "OC 2" }),
+    makeModel({ id: "oc-3", providerId: "opencode", name: "OC 3" }),
+    makeModel({ id: "go-1", providerId: "opencode-go", name: "Go 1" }),
+    makeModel({ id: "cu-1", providerId: "console-openai", name: "CU 1" }),
+  ];
+  const cooldowns = new AutoCooldownTracker();
+  const ranked = rankAutoCandidates(models, {}, cooldowns, (m) => `k:${m.id}`, 1_000);
+  assert.deepEqual(ranked.map((m) => m.id), ["oc-1", "go-1", "cu-1", "oc-2", "oc-3"]);
+});
+
+test("identifies free models by zero cost or free label", () => {
+  assert.equal(isFreeModel(makeModel({ id: "big-pickle", providerId: "opencode", name: "Big Pickle", cost: { input: 0, output: 0 } })), true);
+  assert.equal(isFreeModel(makeModel({ id: "mimo-v2.6-flash-free", providerId: "opencode", name: "MiMo Free" })), true);
+  assert.equal(isFreeModel(makeModel({ id: "gpt-5", providerId: "console-openai", name: "GPT-5", cost: { input: 2, output: 8 } })), false);
 });

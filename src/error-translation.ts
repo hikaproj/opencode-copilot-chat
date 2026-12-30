@@ -15,6 +15,7 @@ export interface RecordedError {
 
 const JAPANESE_CHAR_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]/;
 const MIXED_DETAIL_RE = /^([\s\S]*?(?:\(\d{3}\)|[：:])\s*)([\s\S]+)$/;
+const STATUS_COLON_RE = /\((\d{3})\)\s*:\s*/g;
 const HTTP_STATUS_RE = /\((\d{3})\)|HTTP\s+(\d{3})/i;
 
 /** Returns true if the text contains Hiragana, Katakana, or CJK Kanji characters. */
@@ -57,6 +58,11 @@ export function translateErrorDetailToJapanese(text: string, status?: number): s
     return "入力がモデルのコンテキスト長上限を超えています。添付や履歴を減らすか、/compact を実行してください。";
   }
 
+  // OpenCode free tier limit
+  if (/free\s+usage\s+limit|free models work in opencode|subscribe to opencode go/i.test(trimmed)) {
+    return "OpenCode の無料モデル利用枠の上限に達しました。別のプロバイダーのモデルを選ぶか、OpenCode Go の利用をご検討ください。";
+  }
+
   // Rate limits
   const retrySec = /try again in\s*([\d.]+)\s*(?:s|sec|seconds?)/i.exec(trimmed);
   if (retrySec) {
@@ -86,7 +92,10 @@ export function translateErrorDetailToJapanese(text: string, status?: number): s
     return "このリソースへのアクセス権限がありません。組織設定や API キーの権限を確認してください。";
   }
 
-  // Model not found / protocol mismatch
+  // Model not found / unavailable / protocol mismatch
+  if (/model(?:\s+(?:is|are|was))?(?:\s+(?:currently|temporarily|no longer))?\s+(?:unavailable|not\s+available|disabled|deprecated|retired|offline)/i.test(trimmed)) {
+    return "指定されたモデルが現在利用できません（上流プロバイダーで一時停止・制限中、または未提供の可能性があります）。別のモデルを選択するか、モデル一覧を更新してください。";
+  }
   if (/model[_ ]not[_ ]found|does not exist|no such model|unknown model/i.test(trimmed) || (effectiveStatus === 404 && /model/i.test(trimmed))) {
     return "指定されたモデルが見つからないか、現在のアカウント・組織では利用できません。モデル一覧を更新してください。";
   }
@@ -154,6 +163,24 @@ export function translateErrorDetailToJapanese(text: string, status?: number): s
   return "英語などの非日本語エラーが返されました。上記の原文の内容を確認してください。";
 }
 
+function extractUpstreamEnglishDetail(sanitized: string, fallbackStatus?: number): { detail: string; status?: number } | undefined {
+  let match: RegExpExecArray | null;
+  let last: { detail: string; status: number } | undefined;
+  STATUS_COLON_RE.lastIndex = 0;
+  while ((match = STATUS_COLON_RE.exec(sanitized)) !== null) {
+    const tail = sanitized.slice(match.index + match[0].length).trim();
+    const parsedStatus = Number(match[1]);
+    if (tail && !containsJapanese(tail)) {
+      last = { detail: tail, status: parsedStatus };
+    }
+  }
+  if (last) return last;
+  const mixed = MIXED_DETAIL_RE.exec(sanitized);
+  const detail = mixed?.[2]?.trim();
+  if (!detail || containsJapanese(detail)) return undefined;
+  return { detail, status: fallbackStatus ?? extractHttpStatus(sanitized) };
+}
+
 /**
  * Keeps the original error message first, and appends a Japanese translation
  * whenever the message (or its upstream detail) is not already in Japanese.
@@ -165,10 +192,9 @@ export function formatBilingualError(original: string, status?: number): string 
 
   // Fully Japanese message: no extra translation line needed.
   if (containsJapanese(sanitized)) {
-    const match = MIXED_DETAIL_RE.exec(sanitized);
-    const detail = match?.[2]?.trim();
-    if (!detail || containsJapanese(detail)) return sanitized;
-    const translated = translateErrorDetailToJapanese(detail, status ?? extractHttpStatus(sanitized));
+    const extracted = extractUpstreamEnglishDetail(sanitized, status);
+    if (!extracted) return sanitized;
+    const translated = translateErrorDetailToJapanese(extracted.detail, status ?? extracted.status);
     return `${sanitized}\n日本語訳: ${translated}`;
   }
 
@@ -182,10 +208,9 @@ export function diagnoseErrorTroubleshooting(original: string, status?: number):
   const effectiveStatus = status ?? extractHttpStatus(sanitized);
   const translation = containsJapanese(sanitized)
     ? (() => {
-        const match = MIXED_DETAIL_RE.exec(sanitized);
-        const detail = match?.[2]?.trim();
-        return detail && !containsJapanese(detail)
-          ? translateErrorDetailToJapanese(detail, effectiveStatus)
+        const extracted = extractUpstreamEnglishDetail(sanitized, effectiveStatus);
+        return extracted
+          ? translateErrorDetailToJapanese(extracted.detail, status ?? extracted.status)
           : sanitized;
       })()
     : translateErrorDetailToJapanese(sanitized, effectiveStatus);

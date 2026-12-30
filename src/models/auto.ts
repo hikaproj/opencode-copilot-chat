@@ -21,10 +21,13 @@ export interface AutoCooldownEntry {
   readonly reason: string;
 }
 
+export type FailoverScope = "model" | "providerFree" | "provider";
+
 export interface FailoverDecision {
   readonly shouldFailover: boolean;
   readonly cooldownMs: number;
   readonly label: string;
+  readonly scope?: FailoverScope;
 }
 
 const MIN_COOLDOWN_MS = 10_000;
@@ -45,6 +48,12 @@ export function parseAutoTarget(id: string): AutoTarget | undefined {
     return providerId ? { kind: "provider", providerId } : undefined;
   }
   return undefined;
+}
+
+/** Returns true when a model appears to be on a free tier (zero cost or labeled free). */
+export function isFreeModel(model: OpenCodeModel): boolean {
+  if (model.cost && model.cost.input === 0 && model.cost.output === 0) return true;
+  return /(?:^|[-/\s])free\b/i.test(model.rawModelId) || /\bfree\b/i.test(model.name);
 }
 
 /**
@@ -205,7 +214,7 @@ export function rankAutoCandidates(
   const available = indexed.filter((item) => !item.cooldown);
   const pool = available.length ? available : indexed;
 
-  return pool
+  const sorted = pool
     .sort((left, right) => {
       if (!available.length) {
         const leftUntil = left.cooldown?.until ?? 0;
@@ -221,8 +230,66 @@ export function rankAutoCandidates(
       if (left.model.toolCalling !== right.model.toolCalling) return left.model.toolCalling ? -1 : 1;
       if (left.model.reasoning !== right.model.reasoning) return left.model.reasoning ? -1 : 1;
       return left.order - right.order;
-    })
-    .map((item) => item.model);
+    });
+
+  if (!available.length) return sorted.map((item) => item.model);
+  return interleaveNonFavoritesByProvider(sorted).map((item) => item.model);
+}
+
+/**
+ * Round-robins non-favorite candidates across providers within each capability
+ * tier so Auto tries multiple providers instead of exhausting a single one.
+ */
+function interleaveNonFavoritesByProvider<T extends {
+  readonly model: OpenCodeModel;
+  readonly fav: number | undefined;
+  readonly matchesImages: boolean;
+  readonly matchesTools: boolean;
+  readonly fitsContext: boolean;
+}>(items: readonly T[]): T[] {
+  const result: T[] = [];
+  let index = 0;
+  while (index < items.length) {
+    const first = items[index];
+    if (first.fav !== undefined) {
+      result.push(first);
+      index += 1;
+      continue;
+    }
+    const tierKey = `${first.matchesImages}:${first.matchesTools}:${first.fitsContext}`;
+    const byProvider = new Map<string, T[]>();
+    const providerOrder: string[] = [];
+    while (index < items.length) {
+      const current = items[index];
+      const currentKey = `${current.matchesImages}:${current.matchesTools}:${current.fitsContext}`;
+      if (current.fav !== undefined || currentKey !== tierKey) break;
+      const list = byProvider.get(current.model.providerId);
+      if (list) list.push(current);
+      else {
+        byProvider.set(current.model.providerId, [current]);
+        providerOrder.push(current.model.providerId);
+      }
+      index += 1;
+    }
+    if (providerOrder.length <= 1) {
+      for (const providerId of providerOrder) result.push(...(byProvider.get(providerId) ?? []));
+      continue;
+    }
+    let round = 0;
+    let emitted = true;
+    while (emitted) {
+      emitted = false;
+      for (const providerId of providerOrder) {
+        const list = byProvider.get(providerId);
+        if (list && round < list.length) {
+          result.push(list[round]);
+          emitted = true;
+        }
+      }
+      round += 1;
+    }
+  }
+  return result;
 }
 
 /** Parses an HTTP Retry-After header (seconds or HTTP-date) into milliseconds. */
@@ -258,6 +325,15 @@ export function classifyFailoverError(
     return { shouldFailover: false, cooldownMs: 0, label: "認証エラー (401)" };
   }
 
+  if (/free\s+usage\s+limit|free models work in opencode|subscribe to opencode go/i.test(message)) {
+    return {
+      shouldFailover: true,
+      cooldownMs: retryAfterMs ?? Math.max(10 * 60_000, defaultCooldownMs),
+      label: "無料利用枠の上限 (429)",
+      scope: "model",
+    };
+  }
+
   if (status === 429 || /rate[_\s-]?limit|too many requests|quota|resource[_\s-]?exhausted|usage limit|throttl/i.test(message)) {
     return {
       shouldFailover: true,
@@ -290,11 +366,14 @@ export function classifyFailoverError(
     };
   }
 
-  if (status === 404 || /model[_\s-]?not[_\s-]?found|does not exist|not supported|unsupported protocol|deprecated|disabled|model unavailable/i.test(message)) {
+  if (
+    status === 404
+    || /model[_\s-]?not[_\s-]?found|model(?:\s+(?:is|are|was))?(?:\s+(?:currently|temporarily|no longer))?\s+(?:unavailable|not\s+available|disabled|deprecated|retired|offline|busy|overloaded)|upstream request failed:\s*model\b|does not exist|no such model|unknown model|not supported|unsupported protocol|deprecated|disabled/i.test(message)
+  ) {
     return {
       shouldFailover: true,
       cooldownMs: Math.max(5 * 60_000, defaultCooldownMs),
-      label: "モデル未対応 / 利用不可",
+      label: status === 400 ? "モデル利用不可 (400)" : "モデル未対応 / 利用不可",
     };
   }
 

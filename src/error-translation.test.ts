@@ -60,3 +60,18 @@ test("diagnoses troubleshooting causes and actions", () => {
   assert.ok(diag.translation.includes("認証"));
   assert.ok(diag.actions.length > 0);
 });
+
+test("translates Model is unavailable (400) specifically instead of generic invalid request", () => {
+  const msg = "OpenCode のリクエストに失敗しました (deep-research-max-preview-04-2026) (400): Upstream request failed: Model is unavailable.";
+  const result = formatBilingualError(msg);
+  assert.ok(result.startsWith(`${msg}\n日本語訳:`));
+  assert.ok(result.includes("利用できません"));
+  assert.equal(result.includes("リクエストの内容が無効です"), false);
+});
+
+test("translates nested English upstream tail in Auto failure summary", () => {
+  const msg = "Auto モードで利用可能な全候補モデル（Big Pickle → MiMo）が失敗しました（直近: レート制限 (429)）: OpenCode のリクエストに失敗しました (mimo-v2.6-flash-free) (429): Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway";
+  const result = formatBilingualError(msg);
+  assert.ok(result.includes("\n日本語訳:"));
+  assert.ok(result.includes("無料モデル利用枠の上限"));
+});

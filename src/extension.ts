@@ -10,10 +10,12 @@ import { ModelsDevMetadata } from "./models/metadata";
 import { OPENCODE_PROVIDER_DEFINITIONS } from "./provider/definitions";
 import { formatUsageStatus, formatUsageTooltip, type StatusBarFormat } from "./usage/presentation";
 import { estimateSnapshotCostUsd } from "./usage/report";
+import { DailyTokenUsageTracker } from "./usage/limits";
 import type { OpenCodeUsageSnapshot } from "./usage/domain";
 import { activeConsoleProfileFromState } from "./provider-profile";
 
 const USAGE_STATE_KEY = "opencode.usageSnapshots.v2";
+const DAILY_USAGE_STATE_KEY = "opencode.dailyTokenUsage.v1";
 const ACTIVE_CONSOLE_PROFILE_STATE_KEY = "opencode.activeConsoleProfile.v1";
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -22,6 +24,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const version = context.extension.packageJSON.version as string;
   const userAgent = `opencode-copilot-chat/${version} VSCode/${vscode.version}`;
   const initialUsage = context.globalState.get<Readonly<Record<string, OpenCodeUsageSnapshot>>>(USAGE_STATE_KEY) ?? {};
+  const dailyUsage = new DailyTokenUsageTracker(context.globalState.get<unknown>(DAILY_USAGE_STATE_KEY));
   const activeConsoleProfile = activeConsoleProfileFromState(context.globalState.get<unknown>(ACTIVE_CONSOLE_PROFILE_STATE_KEY));
   const lastErrors = new LastErrorStore();
   const metadata = new ModelsDevMetadata(context.globalState);
@@ -37,6 +40,7 @@ export function activate(context: vscode.ExtensionContext): void {
       activeConsoleProfile,
       context.globalState,
       lastErrors,
+      dailyUsage,
     ),
   ])) as Record<keyof typeof OPENCODE_PROVIDER_DEFINITIONS, OpenCodeProvider>;
   const usageStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
@@ -68,6 +72,7 @@ export function activate(context: vscode.ExtensionContext): void {
         {},
         ...Object.values(providers).map((item) => item.getUsageSnapshots()),
       ));
+      void context.globalState.update(DAILY_USAGE_STATE_KEY, dailyUsage.get());
     })),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration("opencode.freeOnly")) providers.console.fireDidChange();
@@ -80,7 +85,10 @@ export function activate(context: vscode.ExtensionContext): void {
         || event.affectsConfiguration("opencode.autoModels")) {
         for (const provider of Object.values(providers)) provider.fireDidChange();
       }
-      if (event.affectsConfiguration("opencode.statusBarFormat") || event.affectsConfiguration("opencode.jpyPerUsd")) {
+      if (event.affectsConfiguration("opencode.statusBarFormat")
+        || event.affectsConfiguration("opencode.jpyPerUsd")
+        || event.affectsConfiguration("opencode.dailyTokenLimit")
+        || event.affectsConfiguration("opencode.tokenLimitWarningPercent")) {
         renderUsageStatus(usageStatus, activeUsageProvider.getUsageSnapshot(), activeUsageProvider);
       }
       if (event.affectsConfiguration("opencode.showUsageStatusBar")) updateUsageStatusVisibility(usageStatus);
@@ -107,8 +115,9 @@ function renderUsageStatus(item: vscode.StatusBarItem, snapshot: OpenCodeUsageSn
   const estimatedCost = format === "cost"
     ? estimateSnapshotCostUsd(snapshot, (id) => provider.findModelCost(id))
     : undefined;
+  const dailyStatus = provider.getDailyLimitStatus();
   item.text = formatUsageStatus(snapshot, format, estimatedCost);
-  item.tooltip = formatUsageTooltip(snapshot);
+  item.tooltip = formatUsageTooltip(snapshot, dailyStatus);
 }
 
 function updateUsageStatusVisibility(item: vscode.StatusBarItem): void {

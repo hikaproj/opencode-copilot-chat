@@ -93,7 +93,7 @@ export async function runHealthCheck(auth: OpenCodeAuth, providers: ProviderMap,
       checks.push({
         status: "ok",
         title: "主要設定",
-        detail: `defaultMode=${cfg.get("defaultMode", "console")}, freeOnly=${String(cfg.get("freeOnly", true))}, autoModels=${String(cfg.get("autoModels", true))}, timeout=${cfg.get("requestTimeoutSeconds", 600)}s, idle=${cfg.get("streamIdleTimeoutSeconds", 120)}s`,
+        detail: `defaultMode=${cfg.get("defaultMode", "console")}, freeOnly=${String(cfg.get("freeOnly", true))}, autoModels=${String(cfg.get("autoModels", true))}, maxInput=${cfg.get("maxInputTokens", 0)}, dailyLimit=${cfg.get("dailyTokenLimit", 0)}, timeout=${cfg.get("requestTimeoutSeconds", 600)}s, idle=${cfg.get("streamIdleTimeoutSeconds", 120)}s`,
       });
       return checks;
     },
@@ -141,6 +141,7 @@ export async function resetUsage(providers: ProviderMap): Promise<void> {
   if (confirm !== "リセットする") return;
   providers.console.clearUsage();
   providers.go.clearUsage();
+  providers.console.clearDailyUsage();
   void vscode.window.showInformationMessage("OpenCode のローカル使用量をリセットしました。");
 }
 

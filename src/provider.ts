@@ -9,7 +9,7 @@ import { stringifyWellFormedJson } from "./kit/unicode";
 import { DEFAULT_CONSOLE_PROFILE, normalizeConsoleProfile, OpenCodeAuth, type Credential } from "./auth/auth";
 import { responseError, withBilingualErrorTranslation } from "./errors";
 import { LastErrorStore } from "./error-translation";
-import { AutoCooldownTracker, buildAutoModels, classifyFailoverError, isAutoModelId, parseAutoTarget, rankAutoCandidates, type AutoCooldownEntry } from "./models/auto";
+import { AutoCooldownTracker, buildAutoModels, classifyFailoverError, isAutoModelId, isFreeModel, parseAutoTarget, rankAutoCandidates, type AutoCooldownEntry } from "./models/auto";
 import { catalogScope, ModelCatalog, type OpenCodeModel } from "./models/catalog";
 import { advertisedModelLimits, requestOutputLimit } from "./models/limits";
 import { modelConfigurationSchema, requestModelConfiguration, resolveThinkingSelection, thinkingFamilyForModel, type ReasoningEffort } from "./models/options";
@@ -23,6 +23,7 @@ import { buildFunctionTools, buildResponsesTools, originalToolName } from "./too
 import { endpointUrl, buildRequestHeaders, type OpenCodeMode } from "./transport/protocol";
 import { OpenCodeStreamParser, validateStreamCompletion } from "./transport/sse";
 import { recordRequestUsage, type OpenCodeUsageSnapshot } from "./usage/domain";
+import { DailyTokenUsageTracker, formatDailyTokenLimitExceededError, resolveEffectiveInputTokenCap, type DailyTokenLimitStatus, type DailyTokenUsage } from "./usage/limits";
 import { modelPricingFields } from "./kit/pricing";
 import { openCodeModelCost, type ModelCost } from "./models/pricing";
 import { apiKeyCredentialId, activeConsoleProfileFromState, consoleProfileFromConfiguration, type CredentialOrigin } from "./provider-profile";
@@ -66,6 +67,7 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
     initialActiveConsoleProfile: unknown = DEFAULT_CONSOLE_PROFILE,
     private readonly journal?: vscode.Memento,
     private readonly lastErrors?: LastErrorStore,
+    private readonly dailyUsage: DailyTokenUsageTracker = new DailyTokenUsageTracker(),
   ) {
     for (const [scope, usage] of Object.entries(initialUsage)) {
       if (scope.startsWith(`${mode}:`)) this.usageByScope.set(scope, usage);
@@ -85,7 +87,16 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
   getUsageSnapshot(): OpenCodeUsageSnapshot { return this.usageByScope.get(this.getActiveScope()) ?? {}; }
   getManagementUsageSnapshot(): OpenCodeUsageSnapshot { return this.usageByScope.get(this.scopeFor(this.activeCredentialId)) ?? {}; }
   getUsageSnapshots(): Readonly<Record<string, OpenCodeUsageSnapshot>> { return Object.fromEntries(this.usageByScope); }
+  getDailyUsage(): DailyTokenUsage { return this.dailyUsage.get(); }
+  getDailyLimitStatus(): DailyTokenLimitStatus {
+    const config = vscode.workspace.getConfiguration("opencode");
+    return this.dailyUsage.evaluate(config.get<number>("dailyTokenLimit", 0), config.get<number>("tokenLimitWarningPercent", 80));
+  }
   clearUsage(): void { this.setUsageSnapshot(this.scopeFor(this.activeCredentialId), {}); }
+  clearDailyUsage(): void {
+    this.dailyUsage.reset();
+    this.usageEmitter.fire({ scope: this.getActiveScope(), usage: this.getUsageSnapshot() });
+  }
 
   invalidateConsoleProfile(profile: string): void {
     this.credentials.delete(`profile-${normalizeConsoleProfile(profile)}`);
@@ -205,6 +216,7 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
       : await this.auth.getCredential(mode, false, information.profile ?? DEFAULT_CONSOLE_PROFILE);
     if (!credential) throw new Error("この OpenCode プロバイダーエントリの認証情報が利用できません。「言語モデルの管理」で更新してください。");
     if (information.origin !== "key") this.credentials.set(information.credentialRef, credential);
+    this.assertWithinDailyTokenLimit();
     const catalog = this.catalogFor(information.credentialRef);
     const autoTarget = parseAutoTarget(information.catalogId);
     if (autoTarget) {
@@ -267,24 +279,39 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
       this.autoCooldowns,
       cooldownKeyFor,
     );
-    const attempts = ranked.slice(0, maxSwitches);
     const tried: string[] = [];
+    const skippedProviderFree = new Set<string>();
+    let attemptsUsed = 0;
     let credential = initialCredential;
     let lastError: unknown;
     let lastReason = "";
+    let lastModelName = "";
 
-    for (let index = 0; index < attempts.length; index += 1) {
+    for (const candidate of ranked) {
+      if (attemptsUsed >= maxSwitches) break;
       if (token.isCancellationRequested) return;
-      const candidate = attempts[index];
+      if (skippedProviderFree.has(candidate.providerId) && isFreeModel(candidate)) continue;
       const key = cooldownKeyFor(candidate);
+      attemptsUsed += 1;
       tried.push(candidate.name);
-      this.output.appendLine(`[auto] target=${information.catalogId} try=${index + 1}/${attempts.length} model=${candidate.id}`);
-      const win = vscode.window as Partial<typeof vscode.window> | undefined;
-      if (notifySwitch && typeof win?.setStatusBarMessage === "function") {
-        const notice = index === 0
-          ? `OpenCode Auto: ${candidate.name} を使用中`
-          : `OpenCode Auto: ${lastReason} → ${candidate.name} に切り替えました`;
-        win.setStatusBarMessage(notice, 5000);
+      this.output.appendLine(`[auto] target=${information.catalogId} try=${attemptsUsed}/${maxSwitches} model=${candidate.id}`);
+      if (notifySwitch && attemptsUsed > 1) {
+        const notice = `OpenCode Auto: ${lastModelName} で「${lastReason}」が発生したため、${candidate.name} に切り替えました。`;
+        const win = vscode.window as Partial<typeof vscode.window> | undefined;
+        if (typeof win?.setStatusBarMessage === "function") {
+          win.setStatusBarMessage(notice, 5000);
+        }
+        const ThinkingPart = vscode.LanguageModelThinkingPart as (new (value: string, id?: string, metadata?: Record<string, unknown>) => vscode.LanguageModelResponsePart2) | undefined;
+        if (typeof ThinkingPart === "function") {
+          const segmentId = `opencode-auto-switch-${information.credentialRef}-${attemptsUsed}`;
+          progress.report(new ThinkingPart(`${notice}\n`, segmentId));
+          progress.report(new ThinkingPart("", segmentId, { vscode_reasoning_done: true }));
+        }
+      } else if (notifySwitch) {
+        const win = vscode.window as Partial<typeof vscode.window> | undefined;
+        if (typeof win?.setStatusBarMessage === "function") {
+          win.setStatusBarMessage(`OpenCode Auto: ${candidate.name} を使用中`, 5000);
+        }
       }
       const sawOutput = { value: false };
       try {
@@ -311,15 +338,25 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
         const decision = classifyFailoverError(error, cooldownMs);
         lastError = error;
         lastReason = decision.label;
+        lastModelName = candidate.name;
         if (!decision.shouldFailover) {
           const translated = withBilingualErrorTranslation(withContextOverflowHint(error));
           this.lastErrors?.record(mode, translated, candidate.rawModelId);
           throw translated;
         }
-        if (decision.cooldownMs > 0) {
+        if (decision.scope === "providerFree") {
+          skippedProviderFree.add(candidate.providerId);
+          if (decision.cooldownMs > 0) {
+            for (const sibling of basePool) {
+              if (sibling.providerId === candidate.providerId && isFreeModel(sibling)) {
+                this.autoCooldowns.markFailure(cooldownKeyFor(sibling), decision.cooldownMs, decision.label);
+              }
+            }
+          }
+        } else if (decision.cooldownMs > 0) {
           this.autoCooldowns.markFailure(key, decision.cooldownMs, decision.label);
         }
-        this.output.appendLine(`[auto] failover from=${candidate.id} reason=${decision.label} cooldownMs=${decision.cooldownMs}`);
+        this.output.appendLine(`[auto] failover from=${candidate.id} scope=${decision.scope ?? "model"} reason=${decision.label} cooldownMs=${decision.cooldownMs}`);
       }
     }
 
@@ -343,7 +380,11 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
   ): Promise<Credential> {
     const mode = information.mode;
     let credential = initialCredential;
-    const contextCap = resolveContextCap(resolveContextSize(requestModelConfiguration(options)), advertisedModelLimits(model).maxInputTokens);
+    const config = vscode.workspace.getConfiguration("opencode");
+    const contextCap = resolveEffectiveInputTokenCap(
+      resolveContextCap(resolveContextSize(requestModelConfiguration(options)), advertisedModelLimits(model).maxInputTokens),
+      config.get<number>("maxInputTokens", 0),
+    );
     const converted = model.endpoint === "responses"
       ? []
       : capHistory(convertChatMessages(messages), contextCap, trimChatHistoryToFit);
@@ -352,7 +393,6 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
       : [];
     const tools = model.endpoint === "responses" ? [] : buildFunctionTools(options.tools);
     const responsesTools = model.endpoint === "responses" ? buildResponsesTools(options.tools) : [];
-    const config = vscode.workspace.getConfiguration("opencode");
     const family = thinkingFamilyForModel(model);
     const familyEffort = family ? configuredValue<ReasoningEffort>(config, `thinking.${family}`) : undefined;
     const fallbackEffort = familyEffort ?? config.get<ReasoningEffort>("reasoningEffort", "high");
@@ -556,9 +596,25 @@ export class OpenCodeProvider implements vscode.LanguageModelChatProvider<OpenCo
   }
   private scopeFor(credentialId: string): string { return `${this.mode}:${credentialId}`; }
 
+  private assertWithinDailyTokenLimit(): void {
+    const status = this.getDailyLimitStatus();
+    if (status.state !== "exceeded") return;
+    const error = new Error(formatDailyTokenLimitExceededError(status));
+    this.lastErrors?.record(this.mode, error);
+    throw error;
+  }
+
   private setUsage(usage: OpenCodeUsageSnapshot, credentialId: string): void {
     const scope = this.scopeFor(credentialId);
+    this.dailyUsage.record(usage);
     this.setUsageSnapshot(scope, recordRequestUsage(this.usageByScope.get(scope) ?? {}, usage));
+    const status = this.getDailyLimitStatus();
+    const win = vscode.window as Partial<typeof vscode.window> | undefined;
+    if (this.dailyUsage.consumeWarning(status) && typeof win?.showWarningMessage === "function") {
+      void win.showWarningMessage(
+        `OpenCode の本日のトークン使用量が上限の ${status.percent}% に達しました（${status.used.toLocaleString("ja-JP")} / ${status.limit.toLocaleString("ja-JP")} トークン）。`,
+      );
+    }
   }
 
   private setUsageSnapshot(scope: string, usage: OpenCodeUsageSnapshot): void {

@@ -1,4 +1,5 @@
 import type { OpenCodeUsageSnapshot } from "./domain";
+import type { DailyTokenLimitStatus } from "./limits";
 import { formatUsd } from "./report";
 
 export interface UsageDisplayRow {
@@ -31,8 +32,13 @@ export function formatUsageStatus(
   return "$(cloud) OpenCode";
 }
 
-export function formatUsageTooltip(snapshot: OpenCodeUsageSnapshot): string {
+export function formatUsageTooltip(snapshot: OpenCodeUsageSnapshot, dailyStatus?: DailyTokenLimitStatus): string {
   const lines = ["OpenCode 使用量"];
+  if (dailyStatus && dailyStatus.state !== "disabled") {
+    lines.push(`本日の予算: ${dailyStatus.used.toLocaleString()} / ${dailyStatus.limit.toLocaleString()} トークン (${dailyStatus.percent}%)`);
+  } else if (dailyStatus && dailyStatus.used > 0) {
+    lines.push(`本日の使用量: ${dailyStatus.used.toLocaleString()} トークン`);
+  }
   if (snapshot.tracked) lines.push(`ローカル集計: ${snapshot.tracked.totalTokens.toLocaleString()} トークン（${snapshot.tracked.requests.toLocaleString()} リクエスト）`);
   if (snapshot.model) lines.push(`最終モデル: ${snapshot.model}`);
   if (snapshot.inputTokens !== undefined || snapshot.outputTokens !== undefined) lines.push(`最終リクエスト: 入力 ${(snapshot.inputTokens ?? 0).toLocaleString()} · 出力 ${(snapshot.outputTokens ?? 0).toLocaleString()}`);
@@ -42,8 +48,25 @@ export function formatUsageTooltip(snapshot: OpenCodeUsageSnapshot): string {
   return lines.join("\n");
 }
 
-export function formatUsageRows(snapshot: OpenCodeUsageSnapshot): UsageDisplayRow[] {
+export function formatUsageRows(snapshot: OpenCodeUsageSnapshot, dailyStatus?: DailyTokenLimitStatus): UsageDisplayRow[] {
   const rows: UsageDisplayRow[] = [];
+  if (dailyStatus && dailyStatus.state !== "disabled") {
+    rows.push({
+      kind: "tracked",
+      label: `本日のトークン予算（${dailyStatus.date}）`,
+      description: `${dailyStatus.used.toLocaleString()} / ${dailyStatus.limit.toLocaleString()} トークン（${dailyStatus.percent}%）`,
+      detail: dailyStatus.state === "exceeded"
+        ? "上限到達済み — リクエストを停止しています（opencode.dailyTokenLimit またはリセットで解除）"
+        : `残り ${dailyStatus.remaining.toLocaleString()} トークン`,
+    });
+  } else if (dailyStatus && dailyStatus.used > 0) {
+    rows.push({
+      kind: "tracked",
+      label: `本日の使用量（${dailyStatus.date}）`,
+      description: `${dailyStatus.used.toLocaleString()} トークン`,
+      detail: "1 日あたりの上限は未設定です（opencode.dailyTokenLimit で設定可能）",
+    });
+  }
   if (snapshot.tracked) rows.push({
     kind: "tracked",
     label: "この拡張機能でのローカル集計",

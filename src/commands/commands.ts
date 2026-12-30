@@ -391,8 +391,9 @@ interface UsageQuickPickItem extends vscode.QuickPickItem {
 
 async function showUsage(provider: OpenCodeProvider, management = false): Promise<void> {
   const snapshot = management ? provider.getManagementUsageSnapshot() : provider.getUsageSnapshot();
+  const dailyStatus = provider.getDailyLimitStatus();
   const picked = await vscode.window.showQuickPick<UsageQuickPickItem>([
-    ...formatUsageRows(snapshot).map(toUsageQuickPickItem),
+    ...formatUsageRows(snapshot, dailyStatus).map(toUsageQuickPickItem),
     { label: "操作", kind: vscode.QuickPickItemKind.Separator },
     { label: "$(graph) 使用量レポートを表示（モデル別・推定料金）", action: "report", alwaysShow: true },
     { label: "$(calculator) トークン料金を試算", action: "estimateCost", alwaysShow: true },

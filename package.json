@@ -478,7 +478,26 @@
         "opencode.autoNotifySwitch": {
           "type": "boolean",
           "default": true,
-          "description": "Auto モードでモデルを選択・自動切り替えした際にステータスバーへ通知を表示します。"
+          "description": "Auto モードでモデルを選択・自動切り替えした際に、ステータスバーおよびチャットの思考中表示へ通知を出します。"
+        },
+        "opencode.maxInputTokens": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "1 リクエストあたりの入力トークン上限（全モデル共通）です。0 を指定すると制限しません。超えた場合は古い会話履歴を自動トリミングして送信します。"
+        },
+        "opencode.dailyTokenLimit": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "1 日あたり（現地日付・Console / Go 合算）のローカル集計トークン上限です。0 を指定すると制限しません。上限到達時は次のリクエストを停止します。"
+        },
+        "opencode.tokenLimitWarningPercent": {
+          "type": "number",
+          "default": 80,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "opencode.dailyTokenLimit 設定時に警告通知を表示する到達率（%）です。0 を指定すると警告通知を出しません。"
         }
       }
     },
